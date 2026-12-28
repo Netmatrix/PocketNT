@@ -646,16 +646,16 @@ void build_hardware(RegNode& machine) {
     RegNode& sys = ensure(desc, u"System", true);
     set_sz(sys, u"Identifier", u"ARM64 Family 8 Model 0 Revision 0");
     RegNode& bios = ensure(sys, u"BIOS", true);
-    set_sz(bios, u"SystemManufacturer", u"PocketNT");
-    set_sz(bios, u"SystemProductName", u"Android device");
+    set_sz(bios, u"SystemManufacturer", u"OnePlus");
+    set_sz(bios, u"SystemProductName", u"OnePlus 13");
     RegNode& cp = ensure(sys, u"CentralProcessor", true);
     const bool readable = processor_features() & HWCAP_CPUID;
     for (u32 i = 0; i < g_config.cpus; ++i) {
         RegNode& c = ensure(cp, widen(std::to_string(i)), true);
-        set_sz(c, u"ProcessorNameString", u"ARMv8 (64-bit) Processor");
+        set_sz(c, u"ProcessorNameString", u"Snapdragon(R) 8 Elite @ 4.32 GHz");
         set_sz(c, u"Identifier", u"ARMv8 (64-bit) Family 8 Model D4B Revision 0");
-        set_sz(c, u"VendorIdentifier", u"ARM Limited");
-        set_dword(c, u"~MHz", 2000);
+        set_sz(c, u"VendorIdentifier", u"Qualcomm Technologies, Inc");
+        set_dword(c, u"~MHz", 4320);
         // The processor's identification registers, as "CP" and the register's encoding. Linux answers for them, from 4.11 on.
         // Before that, those of a program (S3_3) can be read, and for the others stands what Linux says that the processor has.
         const unsigned long has = processor_features();

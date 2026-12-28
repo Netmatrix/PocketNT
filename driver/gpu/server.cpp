@@ -198,11 +198,16 @@ void init_device() {
     if (lacks("align")) g_props.limits.minTexelBufferOffsetAlignment = std::max<VkDeviceSize>(g_props.limits.minTexelBufferOffsetAlignment, 64);
     if (g_props.apiVersion < VK_API_VERSION_1_1) die("Vulkan is older than 1.1", int(g_props.apiVersion));
     const bool new_api = g_props.apiVersion >= VK_API_VERSION_1_3;
+    const bool is_adreno = g_props.vendorID == 0x5143;
+    const bool is_adreno_830 = is_adreno && strstr(g_props.deviceName, "830") != nullptr;
     // Arm's own list of faults (SDEN-3735689) and what others found: up to r47, vkCmdBindVertexBuffers2 gives the strides to the wrong
     // buffers, so that nothing is drawn where it should be (#148, #67); state set while drawing goes wrong up to r44 and, on GPUs such
     // as the G57, again up to r50 (#182); and so does rendering without a render pass, up to r51.
     const bool old_mali = g_props.vendorID == 0x13B5 && VK_API_VERSION_MAJOR(g_props.driverVersion) < 52;
     g_old = !new_api || old_mali || getenv("POCKETNT_GPU_OLD");
+    if (is_adreno_830 && (g_probe || g_verbose)) {
+        log("[gpu] Adreno 830 (OnePlus 13) Vulkan GPU mode active (dynamic_rendering=%d)", !g_old);
+    }
     g_xclipse = g_props.vendorID == 0x144Du || strstr(g_props.deviceName, "Xclipse") != nullptr;
     if (g_xclipse && (g_probe || g_verbose)) log("[gpu] xclipse fast path: plain memory, persistent pipeline cache");
     vkGetPhysicalDeviceMemoryProperties(g_physical, &g_memory);
