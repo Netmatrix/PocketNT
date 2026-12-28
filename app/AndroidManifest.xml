@@ -39,7 +39,7 @@
             android:enabled="@bool/fits"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="fullUser"
             android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|uiMode|smallestScreenSize|density|locale|layoutDirection"
             android:windowSoftInputMode="adjustResize|stateHidden">

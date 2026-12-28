@@ -469,11 +469,11 @@ public final class MainActivity extends PanelActivity {
 
     /** Whether the desktop turns with the phone. Otherwise it lies on its side, as wide as a PC's. */
     private boolean turns() {
-        return getSharedPreferences("app", MODE_PRIVATE).getBoolean("turns", false);
+        return getSharedPreferences("app", MODE_PRIVATE).getBoolean("turns", true);
     }
 
     private void turn() {
-        setRequestedOrientation(turns() ? ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        setRequestedOrientation(turns() ? ActivityInfo.SCREEN_ORIENTATION_FULL_USER : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
     }
 
     private TextView caption(Context ctx, int label) {
