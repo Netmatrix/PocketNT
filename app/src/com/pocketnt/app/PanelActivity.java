@@ -724,8 +724,14 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         ScrollView s = new ScrollView(this);
         s.setBackgroundColor(getColor(R.color.back));
         s.addView(t);
+        final String logText = sb.toString();
         new AlertDialog.Builder(this).setTitle(R.string.log_title).setView(s)
                 .setNeutralButton(R.string.help_report, (d, w) -> Report.show(this))
+                .setNegativeButton("Copiar log", (d, w) -> {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("PocketNT Log", logText));
+                    Toast.makeText(this, "Log copiado", Toast.LENGTH_SHORT).show();
+                })
                 .setPositiveButton(R.string.close, null).show();
     }
 

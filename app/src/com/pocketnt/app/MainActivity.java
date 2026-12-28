@@ -212,6 +212,18 @@ public final class MainActivity extends PanelActivity {
         barButton(R.string.bar_programs, () -> Programs.show(this, session.kernel.root()));
         addAwakeButton();
         barButton(R.string.bar_display, this::showDisplaySettings);
+        if (Gpu.fits()) {
+            final TextView[] gpuBtn = new TextView[1];
+            gpuBtn[0] = (TextView) barButton(R.string.gpu_on, () -> {
+                boolean off = Gpu.unwanted(this);
+                Gpu.want(this, off);
+                boolean nowOn = !Gpu.unwanted(this);
+                gpuBtn[0].setText((nowOn ? "\u2713 " : "\u25CB ") + "GPU Vulkan");
+                Toast.makeText(this, R.string.gpu_next_start, Toast.LENGTH_LONG).show();
+            });
+            boolean on = !Gpu.unwanted(this);
+            gpuBtn[0].setText((on ? "\u2713 " : "\u25CB ") + "GPU Vulkan");
+        }
         barButton(R.string.bar_mouse, this::toggleMouseMode);
         addDockButton();
         addCaptureButton();
