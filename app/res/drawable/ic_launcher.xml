@@ -1,6 +1,28 @@
 <?xml version="1.0" encoding="utf-8"?>
-<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
-    <background android:drawable="@drawable/ic_launcher_background" />
-    <foreground android:drawable="@drawable/ic_launcher_foreground" />
-    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
-</adaptive-icon>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#0A0A0C"
+        android:pathData="M0,0h108v108h-108z" />
+    <path
+        android:fillColor="#6FDCFF"
+        android:pathData="M28,28h23v23h-23z" />
+    <path
+        android:fillColor="#3BB6FD"
+        android:pathData="M55,28h23v23h-23z" />
+    <path
+        android:fillColor="#3BB6FD"
+        android:pathData="M28,55h23v23h-23z" />
+    <path
+        android:fillColor="#1A8CF3"
+        android:pathData="M55,55h23v23h-23z" />
+    <path
+        android:fillColor="#0A5FD6"
+        android:pathData="M75,62a13,13 0 1,0 0,26a13,13 0 1,0 0,-26z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M73.2,68h3.6v14h-3.6zM68,73.2h14v3.6h-14z" />
+</vector>
