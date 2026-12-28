@@ -8,6 +8,8 @@
 
 #include "texts.hpp"
 
+extern "C" __declspec(dllimport) UINT WINAPI GetDpiForSystem(void);
+
 namespace ui {
 
 static int g_dpi = 96;

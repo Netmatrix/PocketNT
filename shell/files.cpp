@@ -12,6 +12,9 @@
 
 #include <algorithm>
 
+extern "C" __declspec(dllimport) UINT WINAPI GetDpiForSystem(void);
+extern "C" __declspec(dllimport) BOOL WINAPI AdjustWindowRectExForDpi(LPRECT lpRect, DWORD dwStyle, BOOL bMenu, DWORD dwExStyle, UINT dpi);
+
 namespace files {
 
 static bool one_of(const wchar_t *file, const wchar_t *types) {
