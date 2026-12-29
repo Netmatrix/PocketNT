@@ -12,10 +12,11 @@ add_executable(pocketnt ${POCKETNT_SOURCES})
 
 # x18 holds the Windows TEB while Windows code runs; the kernel must never use it.
 target_compile_options(pocketnt PRIVATE -ffixed-x18 -fno-sanitize=shadow-call-stack
+  -O3 -march=armv8.6-a+fp16+dotprod -mtune=cortex-x4 -flto=thin -fomit-frame-pointer -fno-math-errno -fno-trapping-math
   -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -fno-rtti)
 # Static, so the only host code the seccomp filter lets through is this binary and the vDSO.
 # Far from where programs are: those that cannot be moved are for 0x400000, where static programs are too.
-target_link_options(pocketnt PRIVATE -static -Wl,-z,noexecstack -Wl,--image-base=0x1F00000000)
+target_link_options(pocketnt PRIVATE -static -flto=thin -Wl,-O3,--gc-sections -Wl,-z,noexecstack -Wl,--image-base=0x1F00000000)
 
 # Makes the root filesystem from an image, in the app and on a computer.
 file(GLOB PNTSETUP_SOURCES CONFIGURE_DEPENDS ../setup/*.cpp)
@@ -38,8 +39,9 @@ if(ANDROID)
   file(GLOB PNTGPU_SOURCES CONFIGURE_DEPENDS ../driver/gpu/*.cpp)
   add_executable(pntgpu ${PNTGPU_SOURCES})
   target_compile_options(pntgpu PRIVATE --target=aarch64-linux-android33
+    -O3 -march=armv8.6-a+fp16+dotprod -mtune=cortex-x4 -flto=thin -fomit-frame-pointer -fno-math-errno -fno-trapping-math
     -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
-  target_link_options(pntgpu PRIVATE --target=aarch64-linux-android33 -static-libstdc++)
+  target_link_options(pntgpu PRIVATE --target=aarch64-linux-android33 -flto=thin -Wl,-O3,--gc-sections -static-libstdc++)
   target_link_libraries(pntgpu PRIVATE vulkan)
   # The standalone Vulkan ICD daemon for Windows Vulkan programs (driver/vulkan).
   add_executable(pntvk ../driver/vulkan/main.cpp ../driver/vulkan/triangle.cpp)
