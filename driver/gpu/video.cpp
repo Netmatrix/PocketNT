@@ -4,6 +4,7 @@
 #include <media/NdkMediaFormat.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <unordered_map>
 
@@ -289,7 +290,11 @@ std::unordered_map<uint32_t, Decoder> g_decoders;
 bool video_create_decoder(uint32_t id, uint32_t /*profile*/, uint32_t width, uint32_t height) {
     video_destroy_decoder(id);
     AMediaCodec* c = AMediaCodec_createDecoderByType("video/avc");
-    if (!c) return false;
+    if (!c) {
+        std::fprintf(stderr, "[video] AMediaCodec_createDecoderByType(video/avc) failed\n");
+        return false;
+    }
+    std::fprintf(stderr, "[video] created AMediaCodec id=%u %ux%u\n", id, width, height);
     Decoder d;
     d.codec = c;
     d.width = width;
@@ -333,8 +338,16 @@ bool video_decode_frame(uint32_t id,
         if (!pps.empty()) AMediaFormat_setBuffer(fmt, "csd-1", pps.data(), pps.size());
         media_status_t st = AMediaCodec_configure(d.codec, fmt, nullptr, nullptr, 0);
         AMediaFormat_delete(fmt);
-        if (st != AMEDIA_OK) return false;
-        if (AMediaCodec_start(d.codec) != AMEDIA_OK) return false;
+        if (st != AMEDIA_OK) {
+            std::fprintf(stderr, "[video] AMediaCodec_configure failed: %d\n", static_cast<int>(st));
+            return false;
+        }
+        st = AMediaCodec_start(d.codec);
+        if (st != AMEDIA_OK) {
+            std::fprintf(stderr, "[video] AMediaCodec_start failed: %d\n", static_cast<int>(st));
+            return false;
+        }
+        std::fprintf(stderr, "[video] AMediaCodec started id=%u sps=%zu pps=%zu\n", id, sps.size(), pps.size());
         d.configured = true;
     }
 

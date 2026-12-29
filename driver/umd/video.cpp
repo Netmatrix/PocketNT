@@ -142,6 +142,7 @@ bool is_supported_vp_format(u32 fmt) {
 
 void WINAPI get_profile_count(Handle, UINT* n) {
     if (n) *n = 1;
+    say("[video] get_profile_count -> 1");
 }
 
 HRESULT WINAPI get_profile(Handle, UINT idx, GUID* g) {
@@ -151,7 +152,9 @@ HRESULT WINAPI get_profile(Handle, UINT idx, GUID* g) {
 }
 
 void WINAPI check_decoder_format(Handle, const GUID* profile, UINT format, BOOL* yes) {
-    if (yes) *yes = (profile && std::memcmp(profile, &kH264VldNoFgt, sizeof(GUID)) == 0 && format == kNv12) ? TRUE : FALSE;
+    bool ok = profile && std::memcmp(profile, &kH264VldNoFgt, sizeof(GUID)) == 0 && format == kNv12;
+    if (yes) *yes = ok ? TRUE : FALSE;
+    say("[video] check_decoder_format fmt=%u -> %d", format, ok ? 1 : 0);
 }
 
 void WINAPI get_config_count(Handle, const VideoDecoderDesc* desc, UINT* n) {
@@ -195,6 +198,7 @@ HRESULT WINAPI create_decoder(Handle dev, const CreateVideoDecoderArgs* args, Ha
     d->id = c->new_id(14);
     d->width = args->Desc.SampleWidth;
     d->height = args->Desc.SampleHeight;
+    say("[video] create_decoder id=%u %ux%u fmt=%u", d->id, d->width, d->height, args->Desc.OutputFormat);
     auto* cmd = c->command<gpu::VideoDecoderCmd>(gpu::Op::CreateVideoDecoder);
     cmd->id = d->id;
     cmd->profile = 1;
