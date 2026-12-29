@@ -726,7 +726,27 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         s.addView(t);
         final String logText = sb.toString();
         new AlertDialog.Builder(this).setTitle(R.string.log_title).setView(s)
-                .setNeutralButton(R.string.help_report, (d, w) -> Report.show(this))
+                .setNeutralButton("Copiar [video]", (d, w) -> {
+                    StringBuilder filtered = new StringBuilder();
+                    int count = 0;
+                    try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.InputStreamReader(new FileInputStream(log)))) {
+                        String line;
+                        while ((line = br.readLine()) != null) {
+                            String low = line.toLowerCase(java.util.Locale.ROOT);
+                            if (low.contains("[video]") || low.contains("[gpu]") || low.contains("pntgpu")
+                                    || low.contains("pntd3d") || low.contains("mediacodec")) {
+                                filtered.append(line).append('\n');
+                                count++;
+                            }
+                        }
+                    } catch (IOException e) {
+                        filtered.append("Erro ao ler log: ").append(e.getMessage());
+                    }
+                    String out = filtered.length() > 0 ? filtered.toString() : "Nenhuma linha [video]/[gpu]/MediaCodec encontrada no log.";
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("PocketNT Video Log", out));
+                    Toast.makeText(this, "Copiadas " + count + " linhas [video]", Toast.LENGTH_SHORT).show();
+                })
                 .setNegativeButton("Copiar log", (d, w) -> {
                     android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                     if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("PocketNT Log", logText));
