@@ -2,6 +2,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <fcntl.h>
@@ -169,6 +170,10 @@ static NTSTATUS start_child(const BootSpec& spec, std::vector<int> fds, const st
     proc->params = ready.params;
     proc->main_tid = ready.tid;
     proc->image_path = image_nt;
+    if (struct stat sb; fstat(sec.fd, &sb) == 0) {
+        proc->image_dev = static_cast<u64>(sb.st_dev);
+        proc->image_ino = static_cast<u64>(sb.st_ino);
+    }
     proc->command_line = spec.cmdline;
     proc->ctl = ctl;
     proc->image = image_information(sec.img);
@@ -332,7 +337,7 @@ NTSYS(NtCreateUserProcess) {
         if (machine) wrong_machine(image_nt, machine);
         return s;
     }
-    if (!sec->img.runs() && !(sec->img.machine == IMAGE_FILE_MACHINE_I386 && x86_allowed()) && !(x64_allowed() && (sec->img.machine == IMAGE_FILE_MACHINE_AMD64 || sec->img.machine == IMAGE_FILE_MACHINE_ARM64))) {
+    if (sec->img.x86() ? !x86_allowed() : !sec->img.runs() && !(x64_allowed() && (sec->img.machine == IMAGE_FILE_MACHINE_AMD64 || sec->img.machine == IMAGE_FILE_MACHINE_ARM64))) {
         set_create_state(ci, PsCreateFailExeFormat);
         PN_INFO("[process] cannot start (for another processor, machine %x) %s", sec->img.machine, narrow(image_nt).c_str());
         wrong_machine(image_nt, sec->img.machine);

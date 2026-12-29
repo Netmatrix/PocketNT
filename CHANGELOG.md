@@ -1,5 +1,52 @@
 # Changelog
 
+## 0.2.11 (not released yet)
+
+- **x64 and 32-bit programs that ended at random** with an access violation (0xC0000005): when several threads wrote at the same moment to memory that also holds translated code, as programs that make their own code while they run do, one of the writes was refused
+  ([#416](https://github.com/everettjf/PocketNT/issues/416)).
+- **The part for 32-bit programs can be added again** to a Windows that was installed without it. Since 0.2.6 this always failed with "the download did not arrive whole", in English, Chinese and Spanish ([#438](https://github.com/everettjf/PocketNT/issues/438)).
+- **A quicker start** on phones where Windows' update services kept starting and failing, and those services stay off for good. By ringnow, [#424](https://github.com/everettjf/PocketNT/pull/424).
+- **Edge could hang for good** after a new tab was opened, and other programs that hand things to a process that just ended. By sinyuryuu, [#444](https://github.com/everettjf/PocketNT/pull/444).
+- **Programs know that there is a network**: some were told that there is none, and did not even try. Network cards have a hardware address, too. By sinyuryuu, [#439](https://github.com/everettjf/PocketNT/pull/439) and [#419](https://github.com/everettjf/PocketNT/pull/419).
+- **Windows that draw their own title bar** jumped when they were dragged, and a tap on the bar held the mouse. By sinyuryuu, [#420](https://github.com/everettjf/PocketNT/pull/420).
+- **LINE sends and gets messages**: programs can ask when the user was last there, and whether a file is the one that a process runs. By sinyuryuu, [#415](https://github.com/everettjf/PocketNT/pull/415) and [#418](https://github.com/everettjf/PocketNT/pull/418).
+- **Programs that listen to all keys** (`WH_KEYBOARD_LL`) get those that go to their own windows, also from Android's keyboard; remote desktops and shortcuts need it. By ringnow, [#423](https://github.com/everettjf/PocketNT/pull/423).
+- **Less work while nothing happens**: a signal wakes only the threads that wait for it. By ringnow, [#425](https://github.com/everettjf/PocketNT/pull/425).
+- **Services of programs that depend on Windows' own drivers** can start, and a wrong way to set a window's pointers is refused as on Windows. By ringnow, [#422](https://github.com/everettjf/PocketNT/pull/422) and [#421](https://github.com/everettjf/PocketNT/pull/421).
+- **Start opens what it finds.** After a program was installed, Enter in the search could say that Windows cannot find it, although it was in the list.
+- **Videos in PotPlayer are no longer green**, nor in other players that hand pictures to the graphics card as decoders make them (NV12)
+  ([#429](https://github.com/everettjf/PocketNT/issues/429)). A picture that a program wants shown as it is, not stretched to its window, is shown like that.
+- **Device Manager and Computer Management open** instead of ending with the error 0xC015000F, and so do other programs that use a style of their own
+  for some of their windows. The list of devices is still empty ([#450](https://github.com/everettjf/PocketNT/issues/450)).
+- **Scripts see that they are run by an administrator**, whichever of the usual ways they ask (`fltmc`, `fsutil dirty query`, `reg query HKU\S-1-5-19`), and
+  that they are not when they were started without those rights ([#442](https://github.com/everettjf/PocketNT/issues/442)).
+- **Run without administrator rights in Start**: hold a program, or click it with the right button
+  ([#412](https://github.com/everettjf/PocketNT/issues/412)).
+- **Better Thai.** By Thakonkert, [#426](https://github.com/everettjf/PocketNT/pull/426).
+
+## 0.2.10
+
+- **About PocketNT**, at the end of the menu's *More* and in *Help and feedback*: which version this is, the website, the source code and the license.
+- **A new version stays in the menu** until you have it, also after *Later* or *Skip this version*, where it was not seen any more. *More* → *Check for a new version* looks at once.
+- **A wish for a star on GitHub**, in the menu once the desktop has started three times. Closed, it is one line at the end of *More*, and it is gone for good once you have given one.
+- **Better reports.** *Report a problem* asks in a few words what goes wrong, for the title on GitHub, and fills in the language of Windows too, beside the version and the phone.
+- **Phones with a Linux older than 4.7**, as the Moto G5S Plus ([#287](https://github.com/everettjf/PocketNT/issues/287)): Windows stopped with "sigaltstack: Invalid argument" now that 0.2.9 brought it past "Illegal instruction". Here, the
+  tests of windows pass with that part of Linux taken away. We have no such phone, so please tell us how far it gets.
+- **Older programs written with Delphi**, and others that build their own controls from Windows' with text that is not Unicode, showed garbled text or crashed. **Dev-C++** opens now ([#396](https://github.com/everettjf/PocketNT/issues/396)).
+- **Programs that use DDE** crashed at their start, also Dev-C++.
+- **32-bit programs with the .NET Framework reach the Internet.** Every HTTPS connection of theirs failed, so installers and programs that load something could not go on.
+- **Keys and signatures of CNG**, Windows' newer way to keep keys, work: programs that make or open one got the error 0x800706d9.
+- **Visual Studio 2026 installs and works**, with the C++ tools and MFC: a new MFC program was made, built and started in it. Starting is *without* debugging (Ctrl+F5) so far: the debugger does not work yet. For this, programs can have a registry
+  file of their own, load libraries of another processor that hold only texts and pictures, and list the named pipes there are.
+- **Programs with the .NET Framework that "prefer 32-bit"** start. Visual Studio sets this for new programs, so it is common, and all of them ended at once, without a word.
+- **Discord** installs and runs, for ARM64 and x64, up to its sign-in ([#342](https://github.com/everettjf/PocketNT/issues/342)). The same helps other programs with this kind of installer, Squirrel, and Electron programs whose crash reporter never ended.
+- **Installers that hung** halfway: a long message through a pipe could arrive in part. The Windows SDK's was one of them, and others made with WiX may be.
+- **Missing letters** in programs that draw their text with Direct2D: with much text in several sizes, part of the letters stayed away on phones with a PowerVR GPU, such as the Pixel 10, and maybe on others.
+- **Programs that bring their COM parts along** without registering them find them now, by their manifests.
+- **Programs with a title bar of their own**, once maximized, no longer reach under the taskbar, and MFC's own look draws its buttons.
+- **Windows without a frame that are partly transparent**, as docks and tips have them, were white blocks where nothing is drawn. One sees through them now.
+- **Two fingers do not zoom** in the trackpad mode either when that is turned off under *Display* ([#396](https://github.com/everettjf/PocketNT/issues/396)).
+
 ## 0.2.9
 
 Many fixes, for what was reported since 0.2.5.

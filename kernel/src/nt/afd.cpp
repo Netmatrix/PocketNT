@@ -143,6 +143,7 @@ struct Request {
     // Tries once; true when the request is finished. `end`: it has to finish now, with this status.
     std::function<bool(NTSTATUS& s, u64& info, NTSTATUS end)> attempt;
     bool done = false;
+    bool sync_wait = false;
     NTSTATUS result = 0;
 };
 
@@ -262,7 +263,7 @@ void finish(Request& r, NTSTATUS s, u64 info) {  // net_mutex may be held, wait_
     if (r.apc) return wake_waiters();
     // The event and the port have woken theirs. Not everyone: a service's threads all wait, and its sockets are busy.
     if (f) wake_object(*f);
-    wait_cv().notify_all();
+    if (r.sync_wait) wait_cv().notify_all();
 }
 
 // ---- state of a socket as events ------------------------------------------------------------
@@ -468,7 +469,8 @@ NTSTATUS submit(const Io& io, const std::shared_ptr<Request>& r, bool may_wait) 
             return s;
         }
         if (!may_wait) return S_NOT_READY;
-        if (!io.f->synchronous()) r->iosb.pend();
+        if (io.f->synchronous()) r->sync_wait = true;
+        else r->iosb.pend();
         n.requests.push_back(r);
         start_net();
     }
@@ -965,7 +967,7 @@ NTSTATUS poll_request(const Io& io, u64 in, u32 in_len, u64 out, u32 out_len) {
         r->others.emplace_back(f->sock, static_cast<short>(want));
     }
     int64_t t = *gp<int64_t>(in);
-    if (t != INT64_MAX) {
+    if (t != INT64_MAX && t != INT64_MIN) {
         r->timed = true;
         int64_t rel = t <= 0 ? -t : std::max<int64_t>(0, t - static_cast<int64_t>(system_time_100ns()));
         r->deadline = Clock::now() + std::chrono::nanoseconds(std::min<int64_t>(rel, 864000000000ll * 365) * 100);

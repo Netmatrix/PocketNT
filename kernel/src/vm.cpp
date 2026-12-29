@@ -720,10 +720,16 @@ void AddressSpace::mark(u64 start, u64 size, bool clean) {
     cleans_ = clean_.size();
 }
 
-bool AddressSpace::clean(u64 addr) {
-    if (!cleans_) return false;
+AddressSpace::Stopped AddressSpace::stopped(u64 addr) {
     std::lock_guard lk(mu_);
-    return clean_.count(align_down(addr, kPage));
+    const u64 page = align_down(addr, kPage);
+    if (clean_.count(page)) return Stopped::Clean;
+    auto it = regions_.upper_bound(page);
+    if (it == regions_.begin() || (--it)->second.end <= page || it->second.state != MEM_COMMIT || it->second.prot & PAGE_GUARD) return Stopped::Other;
+    const int host = host_prot(it->second.prot);
+    if (!(host & PROT_WRITE) || !(host & PROT_EXEC)) return Stopped::Other;
+    // Once more, so that a write that is stopped for any other reason does not come here for ever.
+    return mprotect(reinterpret_cast<void*>(page), kPage, host) ? Stopped::Other : Stopped::Before;
 }
 
 std::vector<u64> AddressSpace::open_clean(u64 addr, u64 len) {

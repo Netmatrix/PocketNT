@@ -92,6 +92,7 @@ struct Window {
     // Placement: where a minimized or maximized window goes back to.
     Rect normal;
     bool have_normal = false, was_maximized = false;
+    bool maximized_bare = false;  // when it had no caption: it covers the taskbar
     // The size of the view that shows this window alone (view.cpp), 0 without one.
     i32 view_w = 0, view_h = 0;
     bool viewed = false, was_free = false;  // it was put there; it was not maximized before
@@ -224,6 +225,15 @@ struct Sent {
     bool done = false, orphan = false, replied = false;
 };
 
+struct LlKey {
+    u32 msg = 0, vk = 0, scan = 0, flags = 0, time = 0;
+    u64 extra = 0;
+    u64 target = 0, legacy_vk = 0, legacy_lp = 0;
+    bool quiet = false;
+    u8 key = 0, mods = 0;  // as they were when the key went down or up, for hot keys
+    bool win_tap = false;  // the Windows key, and no other meanwhile
+};
+
 struct Queue {
     u32 tid = 0, pid = 0;
     ShmEvent ev;  // anything new
@@ -231,6 +241,7 @@ struct Queue {
     sdeque<Msg> posted;
     sdeque<Msg> input;
     sdeque<Sent*> sent;
+    sdeque<LlKey> ll_keys;  // low-level keyboard hook events (WH_KEYBOARD_LL) for this thread
     svector<Sent*> handling;  // taken off sent, being answered
     svector<Timer> timers;
     bool quit = false;
@@ -374,7 +385,7 @@ void track_scroll_bar(Call& c, Window* w, u32 bar, i32 x, i32 y);
 
 // ---- moving and sizing (sizing.cpp) -------------------------------------------------------
 
-void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard, u64 from);
+void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard);
 struct MinMaxInfo {
     i32 reserved[2], max_size[2], max_pos[2], min_track[2], max_track[2];
 };
@@ -402,7 +413,6 @@ struct Input {
     u32 click_msg = 0, click_time = 0;
     i32 click_x = 0, click_y = 0;
     u64 cursor = 0;
-    u64 last_input = 0;  // ms
     u64 over = 0;        // the window the pointer was last on
     bool alt_alone = false;  // Alt went down and nothing else since
     bool win_alone = false;  // the same for the Windows key
@@ -480,6 +490,11 @@ u64 call_hooks(Call& c, i32 type, u32 code, u64 wp, u64 lp);
 void call_message_hooks(Call& c, i32 type, Window* w, u32 msg, u64 wp, u64 lp, u64 result = 0);
 u64 next_message_hook(Call& c, i32 type, Window* w, u32 msg, u64 wp, u64 lp);
 bool call_message_filter(Call& c, u32 code, u64 msg);  // msg: a MSG as programs know it
+bool has_ll_key_hook();
+u32 ll_key_hook_owner();
+u64 call_ll_key_hooks(Call& c, const LlKey& k);
+void deliver_ll_keys(Call& c, Queue& q);
+void deliver_legacy_key(const LlKey& k);
 void window_hooks_gone(u32 tid);
 void write_msg(u64 p, const Msg& m);
 

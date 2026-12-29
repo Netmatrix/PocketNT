@@ -554,6 +554,7 @@ NTSYS(NtUserCreateWindowEx) {
         }
     }
     Window* w = new_window(k, t.tid);
+    w->f<u64>(wnd::actctx) = c.arg(16);  // the one that is active now
     // Overlapped windows always have a caption; captioned windows clip their siblings.
     if (!(style & (WS_CHILD | WS_POPUP))) style |= WS_CAPTION | WS_CLIPSIBLINGS;
     if ((style & WS_CAPTION) == WS_CAPTION || (style & WS_THICKFRAME) || (exstyle & WS_EX_DLGMODALFRAME))
@@ -929,6 +930,14 @@ void thread_gone(u32 tid) {
 
 bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy, u32 flags) {
     if (!w || w == state().desktop || w->dead) return false;
+    if (w->maximized_bare && (flags & 0x23) == 0x23 && (w->style() & (WS_MAXIMIZE | WS_CAPTION)) == (WS_MAXIMIZE | WS_CAPTION)) {
+        // It has got its caption since, as Visual Studio's window does: now it leaves the taskbar free.
+        w->maximized_bare = false;
+        const MinMaxInfo mm = min_max_info(c, w);
+        if (w->dead) return false;
+        x = mm.max_pos[0], y = mm.max_pos[1], cx = mm.max_size[0], cy = mm.max_size[1];
+        flags &= ~3u;
+    }
     u64 h = w->hwnd;
     Rect before = w->rect();
     Rect before_client = w->client();
@@ -1095,6 +1104,7 @@ bool show_window(Call& c, Window* w, u32 cmd) {
             MinMaxInfo mm = min_max_info(c, w);
             if (w->dead) return was;
             w->style() = (st | WS_MAXIMIZE) & ~WS_MINIMIZE;
+            w->maximized_bare = top && (st & WS_CAPTION) != WS_CAPTION && !w->view_w;
             r = Rect{mm.max_pos[0], mm.max_pos[1], mm.max_pos[0] + mm.max_size[0], mm.max_pos[1] + mm.max_size[1]};
             if (!top && w->parent()) {  // an MDI child fills its parent
                 Rect pc = w->parent()->client();
@@ -1253,6 +1263,12 @@ NTSYS(NtUserGetCPD) { return call_proc_handle(c, c.arg(2), (c.arg32(1) & 2) != 0
 
 // NtUserSetWindowLongPtr / NtUserSetWindowLong(hwnd, index, value, bAnsi) -> old value
 static u64 set_window_long(Call& c, Window* w, i32 index, u64 v, bool ptr, bool ansi) {
+    // 64-bit Windows rejects SetWindowLong (non-Ptr) on pointer-sized indices so a 32-bit call
+    // cannot truncate a 64-bit WndProc or handle; 32-bit WOW64 processes use 32-bit pointers.
+    if (!ptr && !g_wow && (index == -4 || index == -6 || index == -8 || index == -21)) {
+        set_last_error(c, 1413);  // ERROR_INVALID_INDEX
+        return 0;
+    }
     u64 old = 0;
     switch (index) {
     case -4: {  // GWLP_WNDPROC

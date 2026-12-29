@@ -71,13 +71,16 @@ if command -v zig >/dev/null; then
     guest layouts -luser32
     guest pictures -luser32 -lgdi32
     guest pressed -luser32
+    guest dragged -luser32
     guest layered -lgdi32 -luser32
     guest messages -luser32
     guest threads -lgdi32 -luser32
     guest known -luser32 tests/guest/src/known.rc
     guest sharing
     guest assemblies
+    guest regfree -lole32 -loleaut32 -luuid tests/guest/src/regfree.rc
     guest hotkeys -luser32
+    guest idle -luser32
     guest clip -luser32
     guest icons -luser32 -lgdi32
     guest maximize -luser32
@@ -90,9 +93,17 @@ if command -v zig >/dev/null; then
     guest dpi -lgdi32 -luser32
     guest winhooks -luser32
     guest focus -luser32
+    guest ownclass -luser32
+    guest apphive -ladvapi32
+    guest pipenames
+    guest pipewhole
+    guest codedata
+    guest dibs -luser32 -lgdi32
     guest gpu -ld3d11 -ld3dcompiler_47 -ldxguid
     guest profile -luserenv -ladvapi32
     guest answers -lws2_32 -luser32 -lgdi32 -lpdh -lntdll
+    guest servicedeps -ladvapi32 -lntdll
+    guest serviceclamp -ladvapi32
     guest clients -lole32 -luser32 -luuid
     guest direct3d -ld3d12 -ld3d9 -ldxgi -ld3dcompiler_47 -luser32 -lgdi32
     guest vk_smoke
@@ -117,6 +128,8 @@ if command -v zig >/dev/null; then
     guest volume
     guest usage
     guest limited -ladvapi32
+    guest contexts -luser32
+    guest scaling -ld3d11 -ldxgi -ldxguid -luser32 -lgdi32
     guest disc
     guest scrolldc -lgdi32 -luser32
     guest rawinput -luser32

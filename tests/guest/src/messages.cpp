@@ -148,6 +148,25 @@ static void fresh_threads() {
     printf("\n");
 }
 
+static int g_apc_ran;
+static void CALLBACK apc_cb(ULONG_PTR v) { g_apc_ran = static_cast<int>(v); }
+static void alertable_msgwait() {
+    g_apc_ran = 0;
+    QueueUserAPC(apc_cb, GetCurrentThread(), 42);
+    DWORD r0 = MsgWaitForMultipleObjectsEx(0, nullptr, 500, QS_ALLINPUT, MWMO_ALERTABLE);
+    HANDLE ev = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HANDLE t = CreateThread(nullptr, 0, [](void* p) WINAPI -> DWORD {
+        Sleep(20);
+        SetEvent(reinterpret_cast<HANDLE>(p));
+        return 0;
+    }, ev, 0, nullptr);
+    DWORD r1 = MsgWaitForMultipleObjectsEx(1, &ev, 2000, QS_ALLINPUT, 0);
+    WaitForSingleObject(t, 2000);
+    CloseHandle(t);
+    CloseHandle(ev);
+    printf("msgwait: apc %lu/%d, object %lu\n", r0, g_apc_ran, r1);
+}
+
 int main(int argc, char** argv) {
     if (argc > 1) return tell(reinterpret_cast<HWND>(static_cast<ULONG_PTR>(strtoul(argv[1], nullptr, 10))));
     HWND own = make();
@@ -200,6 +219,7 @@ int main(int argc, char** argv) {
     PostMessageW(g_other, WM_USER + 2, 0, 0);
     printf("thread ended: %s\n", WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0 ? "yes" : "no");
     destroy_again();
+    alertable_msgwait();
     fflush(stdout);
     listen();
 }

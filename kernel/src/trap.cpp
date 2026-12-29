@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <asm/sigcontext.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
@@ -25,6 +26,7 @@
 #include "ke.hpp"
 #include "log.hpp"
 #include "oldcpu.hpp"
+#include "oldlinux.hpp"
 #include "unaligned.hpp"
 #include "syscall.hpp"
 #include "vm.hpp"
@@ -482,7 +484,10 @@ static void on_fault(int sig, siginfo_t* si, void* ucv) {
     u64 pc = uc->uc_mcontext.pc;
     const StackGrowth grown = sig == SIGSEGV && si->si_code == SEGV_ACCERR ? grow_stack(reinterpret_cast<u64>(si->si_addr)) : StackGrowth::None;
     if (grown == StackGrowth::Done || (grown == StackGrowth::Overflow && host_pc(pc))) return;
-    if (const u64 at = reinterpret_cast<u64>(si->si_addr); sig == SIGSEGV && si->si_code == SEGV_ACCERR && AddressSpace::get().clean(at) && fault_esr(uc) >> 6 & 1) {
+    const u64 at = reinterpret_cast<u64>(si->si_addr);
+    const bool write_stopped = (g_ec || g_wow) && sig == SIGSEGV && si->si_code == SEGV_ACCERR && fault_esr(uc) >> 6 & 1;
+    if (const auto why = write_stopped ? AddressSpace::get().stopped(at) : AddressSpace::Stopped::Other; why != AddressSpace::Stopped::Other) {
+        if (why == AddressSpace::Stopped::Before) return;
         if (host_pc(pc)) return about_to_write(at, 1);
         if (t_self && t_self->writes_code) return AddressSpace::get().mark(at, 1, false);
         leave_piece(uc);
@@ -608,12 +613,36 @@ struct Thread::Callout {
 
 constexpr size_t kAltStack = 512 * 1024;
 
+// Linux before 4.7 has no SS_AUTODISARM, and does not let a handler change the stack that it runs on. All it looks at for
+// that is the stack pointer, so this has it point elsewhere for the call: to where no stack ever is. Nothing is written
+// there, as no signal can come meanwhile.
+static int set_signal_stack_old(const stack_t& ss) {
+    sigset_t all, before;
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &before);
+    register long x0 __asm__("x0") = reinterpret_cast<long>(&ss);
+    register long x1 __asm__("x1") = 0;
+    register long x8 __asm__("x8") = SYS_sigaltstack;
+    register u64 nowhere __asm__("x9") = 16;
+    __asm__ volatile("mov x10, sp\n mov sp, x9\n svc #0\n mov sp, x10"
+                     : "+r"(x0) : "r"(x1), "r"(x8), "r"(nowhere) : "x10", "memory", "cc");
+    const long r = x0;
+    pthread_sigmask(SIG_SETMASK, &before, nullptr);
+    if (r < 0) errno = static_cast<int>(-r);
+    return r < 0 ? -1 : 0;
+}
+
 static void set_signal_stack(void* p) {
+    static std::atomic<bool> old{pretend_old_linux()};
     stack_t ss{};
     ss.ss_sp = p;
     ss.ss_size = kAltStack;
     ss.ss_flags = SS_AUTODISARM;
-    if (sigaltstack(&ss, nullptr) != 0) fatal("sigaltstack: %s", strerror(errno));
+    if (!old && sigaltstack(&ss, nullptr) == 0) return;
+    if (!old && errno != EINVAL) fatal("sigaltstack: %s", strerror(errno));
+    old = true;
+    ss.ss_flags = 0;
+    if (set_signal_stack_old(ss) != 0) fatal("sigaltstack: %s", strerror(errno));
 }
 
 NTSTATUS user_callback(Call& c, u32 api, const void* in, u32 len, std::vector<u8>* out) {
