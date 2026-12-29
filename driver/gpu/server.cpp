@@ -206,9 +206,9 @@ void init_device() {
     // buffers, so that nothing is drawn where it should be (#148, #67); state set while drawing goes wrong up to r44 and, on GPUs such
     // as the G57, again up to r50 (#182); and so does rendering without a render pass, up to r51.
     const bool old_mali = g_props.vendorID == 0x13B5 && VK_API_VERSION_MAJOR(g_props.driverVersion) < 52;
-    g_old = !new_api || old_mali || is_adreno_830 || getenv("POCKETNT_GPU_OLD");
+    g_old = !new_api || old_mali || getenv("POCKETNT_GPU_OLD");
     if (is_adreno_830 && (g_probe || g_verbose)) {
-        log("[gpu] Adreno 830 (OnePlus 13) Vulkan compatibility mode active (dynamic_rendering=%d)", !g_old);
+        log("[gpu] Adreno 830 (OnePlus 13) Vulkan GPU mode active (dynamic_rendering=%d)", !g_old);
     }
     g_xclipse = g_props.vendorID == 0x144Du || strstr(g_props.deviceName, "Xclipse") != nullptr;
     if (g_xclipse && (g_probe || g_verbose)) log("[gpu] xclipse fast path: plain memory, persistent pipeline cache");
@@ -2217,6 +2217,9 @@ void split_queries() {
         if (s) vkCmdEndQuery(g_cmd, s->in, s->at), s = nullptr;
 }
 
+static u32 g_last_ops[16];
+static u32 g_last_ops_at = 0;
+
 void flush(u32 serial) {
     flush_clears();
     end_rendering();
@@ -2231,7 +2234,19 @@ void flush(u32 serial) {
     si.commandBufferCount = 1;
     si.pCommandBuffers = &g_cmd;
     g_now->before.sync();
-    if (VkResult r = vkQueueSubmit(g_queue, 1, &si, g_now->fence)) die("vkQueueSubmit", r);
+    if (VkResult r = vkQueueSubmit(g_queue, 1, &si, g_now->fence)) {
+        log("[gpu] last ops before fail (%u total): %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u %u",
+            g_last_ops_at,
+            g_last_ops[(g_last_ops_at - 16) & 15], g_last_ops[(g_last_ops_at - 15) & 15],
+            g_last_ops[(g_last_ops_at - 14) & 15], g_last_ops[(g_last_ops_at - 13) & 15],
+            g_last_ops[(g_last_ops_at - 12) & 15], g_last_ops[(g_last_ops_at - 11) & 15],
+            g_last_ops[(g_last_ops_at - 10) & 15], g_last_ops[(g_last_ops_at - 9) & 15],
+            g_last_ops[(g_last_ops_at - 8) & 15], g_last_ops[(g_last_ops_at - 7) & 15],
+            g_last_ops[(g_last_ops_at - 6) & 15], g_last_ops[(g_last_ops_at - 5) & 15],
+            g_last_ops[(g_last_ops_at - 4) & 15], g_last_ops[(g_last_ops_at - 3) & 15],
+            g_last_ops[(g_last_ops_at - 2) & 15], g_last_ops[(g_last_ops_at - 1) & 15]);
+        die("vkQueueSubmit", r);
+    }
     {
         std::lock_guard lk(g_mu);
         g_running.push_back(g_now);
@@ -2512,6 +2527,7 @@ const T& as(const Command* c) { return *static_cast<const T*>(c); }
 
 void run(const Command* c) {
     auto& x = *g_ctx;
+    g_last_ops[g_last_ops_at++ & 15] = static_cast<u32>(c->op);
     switch (c->op) {
     case Op::Pad: break;
     case Op::Flush: flush(as<FlushCmd>(c).serial); break;
