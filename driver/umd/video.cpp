@@ -158,7 +158,9 @@ void WINAPI check_decoder_format(Handle, const GUID* profile, UINT format, BOOL*
 }
 
 void WINAPI get_config_count(Handle, const VideoDecoderDesc* desc, UINT* n) {
-    if (n) *n = (desc && std::memcmp(&desc->Guid, &kH264VldNoFgt, sizeof(GUID)) == 0) ? 1 : 0;
+    UINT r = (desc && std::memcmp(&desc->Guid, &kH264VldNoFgt, sizeof(GUID)) == 0) ? 1 : 0;
+    if (n) *n = r;
+    say("[video] get_config_count fmt=%u -> %u", desc ? desc->OutputFormat : 0, r);
 }
 
 HRESULT WINAPI get_config(Handle, const VideoDecoderDesc* desc, UINT idx, VideoDecoderConfig* cfg) {
@@ -169,11 +171,14 @@ HRESULT WINAPI get_config(Handle, const VideoDecoderDesc* desc, UINT idx, VideoD
     cfg->guidConfigResidDiffEncryption = kNoEncrypt;
     cfg->ConfigBitstreamRaw = 2;  // DXVA_BitStream_Short / raw NAL
     cfg->ConfigMinRenderTargetBuffCount = 2;
+    say("[video] get_config idx=%u -> S_OK", idx);
     return S_OK;
 }
 
 void WINAPI get_buf_type_count(Handle, const VideoDecoderDesc* desc, UINT* n) {
-    if (n) *n = (desc && std::memcmp(&desc->Guid, &kH264VldNoFgt, sizeof(GUID)) == 0) ? 4 : 0;
+    UINT r = (desc && std::memcmp(&desc->Guid, &kH264VldNoFgt, sizeof(GUID)) == 0) ? 4 : 0;
+    if (n) *n = r;
+    say("[video] get_buf_type_count -> %u", r);
 }
 
 HRESULT WINAPI get_buf_info(Handle, const VideoDecoderDesc* desc, UINT idx, VideoDecoderBufferInfo* info) {
@@ -282,7 +287,9 @@ HRESULT WINAPI create_enum(Handle, const void*, Handle, Handle) { return S_OK; }
 void WINAPI destroy_enum(Handle, Handle) {}
 
 void WINAPI check_vp_format(Handle, Handle, UINT format, UINT* supported) {
-    if (supported) *supported = is_supported_vp_format(format) ? 3 : 0;  // INPUT | OUTPUT
+    UINT r = is_supported_vp_format(format) ? 3 : 0;
+    if (supported) *supported = r;  // INPUT | OUTPUT
+    say("[video] check_vp_format fmt=%u -> %u", format, r);
 }
 
 void WINAPI get_vp_caps(Handle, Handle, VideoProcessorCaps* caps) {
@@ -313,6 +320,7 @@ SIZE_T WINAPI calc_vp_size(Handle, const void*) { return sizeof(VideoProcessorOb
 
 HRESULT WINAPI create_vp(Handle, const void*, Handle h, Handle) {
     if (h.p) std::memset(h.p, 0, sizeof(VideoProcessorObj));
+    say("[video] create_vp -> S_OK");
     return S_OK;
 }
 
