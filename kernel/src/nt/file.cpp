@@ -990,6 +990,12 @@ NTSYS(NtQueryVolumeInformationFile) {
             std::memcpy(gp<void>(buf + 12), fs.data(), std::min<u32>(fs.size() * 2, len - 12));
             break;
         }
+        case 8: {  // FileFsObjectIdInformation
+            n = 64;
+            if (len < n) return st::INFO_LENGTH_MISMATCH;
+            std::memset(gp<void>(buf), 0, n);
+            break;
+        }
         case 11: {  // FileFsSectorSizeInformation
             n = 0x1C;
             if (len < n) return st::INFO_LENGTH_MISMATCH;
@@ -1299,7 +1305,7 @@ NTSYS(NtDeviceIoControlFile) {
         complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, room);
         return st::SUCCESS;
     }
-    if (u32 code = c.arg32(5); code == 0x70020 || code == 0x70050 || code == 0x70224) {
+    if (u32 code = c.arg32(5); code == 0x70020 || code == 0x70050 || code == 0x70224 || code == 0x2d1400) {
         return st::INVALID_DEVICE_REQUEST;
     }
     PN_INFO("[file] NtDeviceIoControlFile code 0x%x not supported", c.arg32(5));
@@ -1456,7 +1462,7 @@ NTSYS(NtFsControlFile) {
     if (u32 code = c.arg32(5); code == 0x900C4) {  // FSCTL_SET_OBJECT_ID_EXTENDED
         complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, 0);
         return st::SUCCESS;
-    } else if (code == 0x900EF || code == 0x110054 || code == 0x118040) {
+    } else if (code == 0x900EF || code == 0x901F0 || code == 0x110054 || code == 0x118040) {
         return st::INVALID_DEVICE_REQUEST;
     }
     PN_INFO("[file] NtFsControlFile code 0x%x not supported", c.arg32(5));

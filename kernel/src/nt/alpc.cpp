@@ -1366,6 +1366,8 @@ NTSYS(NtAlpcQueryInformation) {
             if (ret) *ret = 8;
             return st::SUCCESS;
         }
+        case 3:  // AlpcMessageSidInformation / probe
+            return st::INVALID_INFO_CLASS;
     }
     PN_INFO("[alpc] NtAlpcQueryInformation class %u not supported", cls);
     return st::INVALID_INFO_CLASS;
