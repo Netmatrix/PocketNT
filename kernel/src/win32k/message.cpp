@@ -728,7 +728,12 @@ bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m
             ++i;
             continue;
         }
-        m = q.input[i];
+        const Msg whole = q.input[i];
+        m = whole;
+        if (m.message >= 0x100 && m.message <= 0x101 && static_cast<u16>(m.wParam) == 0xE7 /*VK_PACKET*/) {
+            q.packet = static_cast<char16_t>(m.wParam >> 16);  // for TranslateMessage; the program sees the key alone
+            m.wParam = 0xE7;
+        }
         const bool key = m.message >= 0x100 && m.message <= 0x105 && !(m.message & 2);
         const bool mouse = in_range(m.message, m.message, 0x200, 0x20E) || in_range(m.message, m.message, 0xA0, 0xAD);
         if ((key && hooked(c, WH_KEYBOARD)) || (mouse && hooked(c, WH_MOUSE))) {
@@ -751,7 +756,7 @@ bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m
                 i = 0;
                 continue;
             }
-            q.input.insert(q.input.begin() + static_cast<ptrdiff_t>(i), m);
+            q.input.insert(q.input.begin() + static_cast<ptrdiff_t>(i), whole);
         }
         if (remove) {
             q.input.erase(q.input.begin() + static_cast<ptrdiff_t>(i));
@@ -779,7 +784,17 @@ bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m
 bool next_message(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m) {
     receive_sent(c, q);
     if (!q.events.empty()) deliver_events(c, q);
-    if (lo == 0 && hi == 0) looked_at(q, ~0u);
+    if (lo == 0 && hi == 0) {
+        looked_at(q, ~0u);
+    } else {  // only at what these numbers can be
+        auto among = [&](u32 a, u32 b) { return lo <= b && hi >= a; };
+        u32 bits = ~0u;
+        if (!among(0x100, 0x109)) bits &= ~1u;                         // QS_KEY
+        if (!among(0x200, 0x20E) && !among(0xA0, 0xAD)) bits &= ~6u;  // QS_MOUSE
+        if (!among(0x113, 0x118)) bits &= ~QS_TIMER;
+        if (!among(0x0F, 0x0F)) bits &= ~QS_PAINT;
+        looked_at(q, bits);
+    }
     for (auto it = q.posted.begin(); it != q.posted.end(); ++it) {
         if (!filter_ok(*it, hwnd, lo, hi)) continue;
         m = *it;
@@ -794,9 +809,10 @@ bool next_message(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg&
     if (take_input(c, q, hwnd, lo, hi, remove, m)) return true;
     receive_sent(c, q);
     if (q.paint_pending && in_range(lo, hi, WM_PAINT, WM_PAINT)) {
-        if (Window* w = window_to_paint(q.tid)) {
+        if (Window* w = window_to_paint(c, q.tid)) {
             Msg pm{w->hwnd, WM_PAINT, 0, 0, static_cast<u32>(now_ms())};
             if (filter_ok(pm, hwnd, lo, hi)) {
+                if (remove) w->internal_paint = false;  // told once
                 m = pm;
                 return true;
             }
@@ -1035,10 +1051,9 @@ NTSYS(NtUserMsgWaitForMultipleObjectsEx) {
             NTSTATUS r = poll_objects(c, kNone, false, true);
             if (r != st::TIMEOUT) return r;
         }
-        if (input && !(wait_all && n)) {
-            looked_at(q, mask);
-            return n;
-        }
+        // What is there stays new until somebody asks for messages: Lazarus' programs wait, and then ask by a second wait
+        // whether there is something to fetch.
+        if (input && !(wait_all && n)) return n;
         u64 t = now_ms();
         if (t >= end) return 258;
         u64 wait = std::min<u64>(end - t, 1000);

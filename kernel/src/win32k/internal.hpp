@@ -49,6 +49,7 @@ constexpr u64 dwLastInput = 0x1368;   // u32: GetLastInputInfo, which asks nobod
 constexpr u64 dwKeyCache = 0x1b48;    // u32: a thread's copies of the keys count while theirs is the same
 constexpr u64 dwAsyncKeyCache = 0x1b4c;  // u32: the same for GetAsyncKeyState
 constexpr u64 cCaptures = 0x1b50;     // u32: GetCapture asks only if there are any
+constexpr u64 bitsPixel = 0x1b54;     // u16: the screen's; of icons as large user32 takes the one with as many colours
 constexpr u64 dpiSystem = 0x1b56;     // u16
 constexpr u64 dpiSystem2 = 0x1b66;    // u16
 // What scales with the DPI, an entry for each step: the first is the system's, then 96 DPI, 120 and so on to 480.
@@ -124,6 +125,7 @@ constexpr u64 rcClient = 0x68;
 constexpr u64 lpfnWndProc = 0x78;
 constexpr u64 pcls = 0x80;
 constexpr u64 hrgnUpdate = 0x88;
+constexpr u64 pSBInfo = 0x90;     // scroll.cpp
 constexpr u64 spmenu = 0x98;
 constexpr u64 cbwndExtra = 0xc8;
 constexpr u64 dwUserData = 0xd8;

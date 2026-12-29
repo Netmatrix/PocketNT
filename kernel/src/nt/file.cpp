@@ -167,6 +167,7 @@ NTSTATUS errno_status(int e) {
         case EPERM: return st::ACCESS_DENIED;
         case EISDIR: return st::FILE_IS_A_DIRECTORY;
         case ENOTEMPTY: return st::DIRECTORY_NOT_EMPTY;
+        case EXDEV: return st::NOT_SAME_DEVICE;  // to another drive: programs copy it then
         case ENOSPC: return 0xC000007F;  // STATUS_DISK_FULL
         case EPIPE: return st::PIPE_BROKEN;
     }
@@ -1672,6 +1673,10 @@ static NTSTATUS map_view(Call& c, u64 sh, u64 ph, u64 base_ptr, u64 zero_bits, u
     if (!sec) return s;
     u64 base = base_ptr ? *gp<u64>(base_ptr) : 0;
     if (sec->image) {
+        // The translator of 32-bit programs keeps the address of a page of its own in 32 bits. Above 4 GB they were also those of a page
+        // that the program can have, and its code there was run as ARM64 code, untranslated. The end is out of the program's way.
+        if (g_wow && !base && !zero_bits && sec->nt_path.find(u"\\xtajit") != std::u16string::npos)
+            zero_bits = 0xFFFFFFFF, sec->last = true;
         s = map_image(sec, base, zero_bits);
         if (!nt_success(s)) return s;
         *gp<u64>(base_ptr) = base;
