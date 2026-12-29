@@ -311,6 +311,7 @@ NTSYS(NtQueryInformationProcess) {
             return st::SUCCESS;
         case 0x31: return put_fixed<u64>(buf, len, ret, 0);         // ProcessConsoleHostProcess
         case 0x2D: return put_fixed<u32>(buf, len, ret, 0);         // ProcessCookie-like flags (ProcessTlsInformation etc.)
+        case 0x56: return put_fixed<u32>(buf, len, ret, 0);         // ProcessCheckStackExtentsMode / probe
         case 0x58: return put_fixed<u32>(buf, len, ret, 0);         // ProcessEnableReadWriteVmLogging
         case 0x5C: return put_fixed<u32>(buf, len, ret, 0);         // ProcessUptimeInformation-ish
         case 0x4B: return put_fixed<u32>(buf, len, ret, 0);         // ProcessSubsystemInformation: SubsystemInformationTypeWin32

@@ -451,8 +451,17 @@ static NTSTATUS system_info(u32 cls, u64 buf, u32 len, u32* ret) {
         }
         case 0x32:   // SystemRangeStartInformation
             return put_fixed<u64>(buf, len, ret, 0xFFFF080000000000ull);
+        case 0x15: {  // SystemFileCacheInformation
+            constexpr u32 kSize = 0x40;
+            if (ret) *ret = kSize;
+            if (len < 0x24) return st::INFO_LENGTH_MISMATCH;
+            std::memset(gp<void>(buf), 0, std::min(len, kSize));
+            return st::SUCCESS;
+        }
+        case 0x4F:   // SystemSuperfetchInformation
         case 0x6A:   // SystemManufacturingInformation-ish probes
         case 0x7E:
+        case 0x86:   // SystemPolicyInformation / background service probe
         case 0x8C:
         case 0x8F:   // SystemSecureBootPolicyInformation (called by wldp.dll)
         case 0xA6:   // SystemFlags2 and friends

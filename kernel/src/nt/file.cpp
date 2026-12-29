@@ -1299,6 +1299,9 @@ NTSYS(NtDeviceIoControlFile) {
         complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, room);
         return st::SUCCESS;
     }
+    if (u32 code = c.arg32(5); code == 0x70020 || code == 0x70050 || code == 0x70224) {
+        return st::INVALID_DEVICE_REQUEST;
+    }
     PN_INFO("[file] NtDeviceIoControlFile code 0x%x not supported", c.arg32(5));
     return st::INVALID_DEVICE_REQUEST;
 }
@@ -1449,6 +1452,12 @@ NTSYS(NtFsControlFile) {
         if (c.arg(8) && c.arg32(9)) std::memset(gp<void>(c.arg(8)), 0, c.arg32(9));
         complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, 0);
         return st::SUCCESS;
+    }
+    if (u32 code = c.arg32(5); code == 0x900C4) {  // FSCTL_SET_OBJECT_ID_EXTENDED
+        complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, 0);
+        return st::SUCCESS;
+    } else if (code == 0x900EF || code == 0x110054 || code == 0x118040) {
+        return st::INVALID_DEVICE_REQUEST;
     }
     PN_INFO("[file] NtFsControlFile code 0x%x not supported", c.arg32(5));
     return st::INVALID_DEVICE_REQUEST;
