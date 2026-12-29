@@ -6,8 +6,17 @@ namespace {
 
 // D3D11_DECODER_PROFILE_H264_VLD_NOFGT: {1b81be68-a0c7-11d3-b984-00c04f2e73c5}
 constexpr GUID kH264VldNoFgt = {0x1b81be68, 0xa0c7, 0x11d3, {0xb9, 0x84, 0x00, 0xc0, 0x4f, 0x2e, 0x73, 0xc5}};
+// D3D11_DECODER_PROFILE_HEVC_VLD_MAIN: {5b11d51b-2f4c-4452-bcc3-09f2a1160cc0}
+constexpr GUID kHevcVldMain = {0x5b11d51b, 0x2f4c, 0x4452, {0xbc, 0xc3, 0x09, 0xf2, 0xa1, 0x16, 0x0c, 0xc0}};
 // DXVA_NoEncrypt: {1b81beD0-a0c7-11d3-b984-00c04f2e73c5}
 constexpr GUID kNoEncrypt = {0x1b81bed0, 0xa0c7, 0x11d3, {0xb9, 0x84, 0x00, 0xc0, 0x4f, 0x2e, 0x73, 0xc5}};
+
+inline u32 profile_id(const GUID* g) {
+    if (!g) return 0;
+    if (std::memcmp(g, &kH264VldNoFgt, sizeof(GUID)) == 0) return 1;
+    if (std::memcmp(g, &kHevcVldMain, sizeof(GUID)) == 0) return 2;
+    return 0;
+}
 
 constexpr u32 kNv12 = 103;
 constexpr u32 kBgra8 = 87;
@@ -141,26 +150,28 @@ bool is_supported_vp_format(u32 fmt) {
 }
 
 void WINAPI get_profile_count(Handle, UINT* n) {
-    if (n) *n = 1;
-    say("[video] get_profile_count -> 1");
+    if (n) *n = 2;
+    say("[video] get_profile_count -> 2");
 }
 
 HRESULT WINAPI get_profile(Handle, UINT idx, GUID* g) {
-    if (!g || idx != 0) return E_INVALIDARG;
-    *g = kH264VldNoFgt;
+    if (!g || idx >= 2) return E_INVALIDARG;
+    *g = (idx == 0) ? kH264VldNoFgt : kHevcVldMain;
     return S_OK;
 }
 
 void WINAPI check_decoder_format(Handle, const GUID* profile, UINT format, BOOL* yes) {
-    bool ok = profile && std::memcmp(profile, &kH264VldNoFgt, sizeof(GUID)) == 0 && format == kNv12;
+    u32 pid = profile_id(profile);
+    bool ok = (pid != 0) && (format == kNv12);
     if (yes) *yes = ok ? TRUE : FALSE;
-    say("[video] check_decoder_format fmt=%u -> %d", format, ok ? 1 : 0);
+    say("[video] check_decoder_format pid=%u fmt=%u -> %d", pid, format, ok ? 1 : 0);
 }
 
 void WINAPI get_config_count(Handle, const VideoDecoderDesc* desc, UINT* n) {
-    UINT r = (desc && std::memcmp(&desc->Guid, &kH264VldNoFgt, sizeof(GUID)) == 0) ? 1 : 0;
+    u32 pid = desc ? profile_id(&desc->Guid) : 0;
+    UINT r = (pid != 0) ? 1 : 0;
     if (n) *n = r;
-    say("[video] get_config_count fmt=%u -> %u", desc ? desc->OutputFormat : 0, r);
+    say("[video] get_config_count pid=%u fmt=%u -> %u", pid, desc ? desc->OutputFormat : 0, r);
 }
 
 HRESULT WINAPI get_config(Handle, const VideoDecoderDesc* desc, UINT idx, VideoDecoderConfig* cfg) {
@@ -176,9 +187,10 @@ HRESULT WINAPI get_config(Handle, const VideoDecoderDesc* desc, UINT idx, VideoD
 }
 
 void WINAPI get_buf_type_count(Handle, const VideoDecoderDesc* desc, UINT* n) {
-    UINT r = (desc && std::memcmp(&desc->Guid, &kH264VldNoFgt, sizeof(GUID)) == 0) ? 4 : 0;
+    u32 pid = desc ? profile_id(&desc->Guid) : 0;
+    UINT r = (pid != 0) ? 4 : 0;
     if (n) *n = r;
-    say("[video] get_buf_type_count -> %u", r);
+    say("[video] get_buf_type_count pid=%u -> %u", pid, r);
 }
 
 HRESULT WINAPI get_buf_info(Handle, const VideoDecoderDesc* desc, UINT idx, VideoDecoderBufferInfo* info) {
@@ -196,6 +208,8 @@ SIZE_T WINAPI calc_decoder_size(Handle, const void*) { return sizeof(VideoDecode
 HRESULT WINAPI create_decoder(Handle dev, const CreateVideoDecoderArgs* args, Handle h, Handle) {
     Client* c = umd_client(dev);
     if (!c || !args || !h.p) return E_FAIL;
+    u32 pid = profile_id(&args->Desc.Guid);
+    if (!pid) return E_INVALIDARG;
     auto* d = static_cast<VideoDecoderObj*>(h.p);
     std::memset(d, 0, sizeof(*d));
     Locked lk(*c);
@@ -203,10 +217,10 @@ HRESULT WINAPI create_decoder(Handle dev, const CreateVideoDecoderArgs* args, Ha
     d->id = c->new_id(14);
     d->width = args->Desc.SampleWidth;
     d->height = args->Desc.SampleHeight;
-    say("[video] create_decoder id=%u %ux%u fmt=%u", d->id, d->width, d->height, args->Desc.OutputFormat);
+    say("[video] create_decoder id=%u pid=%u %ux%u fmt=%u", d->id, pid, d->width, d->height, args->Desc.OutputFormat);
     auto* cmd = c->command<gpu::VideoDecoderCmd>(gpu::Op::CreateVideoDecoder);
     cmd->id = d->id;
-    cmd->profile = 1;
+    cmd->profile = pid;
     cmd->width = d->width;
     cmd->height = d->height;
     cmd->format = args->Desc.OutputFormat;

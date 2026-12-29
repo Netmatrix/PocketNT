@@ -277,6 +277,7 @@ static void yuv420_to_rgba(const uint8_t* src, int color_fmt, int stride, int sl
 
 struct Decoder {
     AMediaCodec* codec = nullptr;
+    uint32_t profile = 1;  // 1 = H.264, 2 = HEVC
     uint32_t width = 0, height = 0;
     int stride = 0, slice_height = 0, color_format = 21;
     bool configured = false;
@@ -287,16 +288,18 @@ std::unordered_map<uint32_t, Decoder> g_decoders;
 
 }  // namespace
 
-bool video_create_decoder(uint32_t id, uint32_t /*profile*/, uint32_t width, uint32_t height) {
+bool video_create_decoder(uint32_t id, uint32_t profile, uint32_t width, uint32_t height) {
     video_destroy_decoder(id);
-    AMediaCodec* c = AMediaCodec_createDecoderByType("video/avc");
+    const char* mime = (profile == 2) ? "video/hevc" : "video/avc";
+    AMediaCodec* c = AMediaCodec_createDecoderByType(mime);
     if (!c) {
-        std::fprintf(stderr, "[video] AMediaCodec_createDecoderByType(video/avc) failed\n");
+        std::fprintf(stderr, "[video] AMediaCodec_createDecoderByType(%s) failed\n", mime);
         return false;
     }
-    std::fprintf(stderr, "[video] created AMediaCodec id=%u %ux%u\n", id, width, height);
+    std::fprintf(stderr, "[video] created AMediaCodec(%s) id=%u %ux%u\n", mime, id, width, height);
     Decoder d;
     d.codec = c;
+    d.profile = profile;
     d.width = width;
     d.height = height;
     d.stride = static_cast<int>(width);
@@ -328,10 +331,13 @@ bool video_decode_frame(uint32_t id,
     std::vector<uint8_t> sps, pps;
     const auto* bs = static_cast<const uint8_t*>(bitstream);
     if (!d.configured) {
-        PicParamsView pv{};
-        if (parse_pic_params(pic_params, pic_size, pv)) build_h264_sps_pps(pv, sps, pps);
+        const char* mime = (d.profile == 2) ? "video/hevc" : "video/avc";
+        if (d.profile != 2) {
+            PicParamsView pv{};
+            if (parse_pic_params(pic_params, pic_size, pv)) build_h264_sps_pps(pv, sps, pps);
+        }
         AMediaFormat* fmt = AMediaFormat_new();
-        AMediaFormat_setString(fmt, AMEDIAFORMAT_KEY_MIME, "video/avc");
+        AMediaFormat_setString(fmt, AMEDIAFORMAT_KEY_MIME, mime);
         AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_WIDTH, static_cast<int32_t>(d.width));
         AMediaFormat_setInt32(fmt, AMEDIAFORMAT_KEY_HEIGHT, static_cast<int32_t>(d.height));
         if (!sps.empty()) AMediaFormat_setBuffer(fmt, "csd-0", sps.data(), sps.size());
@@ -339,15 +345,15 @@ bool video_decode_frame(uint32_t id,
         media_status_t st = AMediaCodec_configure(d.codec, fmt, nullptr, nullptr, 0);
         AMediaFormat_delete(fmt);
         if (st != AMEDIA_OK) {
-            std::fprintf(stderr, "[video] AMediaCodec_configure failed: %d\n", static_cast<int>(st));
+            std::fprintf(stderr, "[video] AMediaCodec_configure(%s) failed: %d\n", mime, static_cast<int>(st));
             return false;
         }
         st = AMediaCodec_start(d.codec);
         if (st != AMEDIA_OK) {
-            std::fprintf(stderr, "[video] AMediaCodec_start failed: %d\n", static_cast<int>(st));
+            std::fprintf(stderr, "[video] AMediaCodec_start(%s) failed: %d\n", mime, static_cast<int>(st));
             return false;
         }
-        std::fprintf(stderr, "[video] AMediaCodec started id=%u sps=%zu pps=%zu\n", id, sps.size(), pps.size());
+        std::fprintf(stderr, "[video] AMediaCodec(%s) started id=%u sps=%zu pps=%zu\n", mime, id, sps.size(), pps.size());
         d.configured = true;
     }
 
