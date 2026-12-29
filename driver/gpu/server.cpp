@@ -2411,17 +2411,29 @@ static Image* resolve_target(const Image& im) {
     return g_resolve_image.get();
 }
 
+static u32 g_lp_w, g_lp_h, g_lp_pitch, g_lp_bpp, g_lp_arena, g_lp_off;
+static bool g_lp_msaa;
+
 void present(const PresentCmd& c) {
     if (!c.width || !c.height) return;
     Image* im = g_images.get(c.image);
     if (!im) return;
+    if (!im->format.bytes || c.to.arena == 0 || c.to.arena >= std::size(g_arenas) || !g_arenas[c.to.arena].buffer) {
+        log("[gpu] present invalid: fmt=%u bpp=%u arena=%u/%zu", im->is.format, im->format.bytes, c.to.arena, std::size(g_arenas));
+        return;
+    }
+    const u32 iw = im->width(0), ih = im->height(0);
+    const u32 pw = c.width <= iw ? c.width : iw;
+    const u32 ph = c.height <= ih ? c.height : ih;
+    const bool msaa = im->is.samples > 1;
+    g_lp_w = pw; g_lp_h = ph; g_lp_pitch = c.pitch; g_lp_bpp = im->format.bytes;
+    g_lp_arena = c.to.arena; g_lp_off = c.to.offset; g_lp_msaa = msaa;
     outside();
     VkImage from = im->image;
-    const bool msaa = im->is.samples > 1;
     if (msaa) {
         Image* flat = resolve_target(*im);
         if (!flat) return;
-        VkImageResolve q{{VK_IMAGE_ASPECT_COLOR_BIT, 0, c.layer, 1}, {}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {}, {c.width, c.height, 1}};
+        VkImageResolve q{{VK_IMAGE_ASPECT_COLOR_BIT, 0, c.layer, 1}, {}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {}, {pw, ph, 1}};
         vkCmdResolveImage(g_cmd, from, VK_IMAGE_LAYOUT_GENERAL, flat->image, VK_IMAGE_LAYOUT_GENERAL, 1, &q);
         barrier();
         from = flat->image;
@@ -2430,9 +2442,9 @@ void present(const PresentCmd& c) {
     r.bufferOffset = c.to.offset;
     r.bufferRowLength = c.pitch / im->format.bytes;
     r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, msaa ? 0 : c.layer, 1};
-    r.imageExtent = {c.width, c.height, 1};
-    u64 bytes = u64(c.pitch) * c.height;
-    track(c.to, u64(c.pitch) * (c.height - 1) + u64(c.width) * im->format.bytes, true);
+    r.imageExtent = {pw, ph, 1};
+    u64 bytes = u64(c.pitch) * ph;
+    track(c.to, u64(c.pitch) * (ph - 1) + u64(pw) * im->format.bytes, true);
     sync_range(c.to, bytes, true);
     vkCmdCopyImageToBuffer(g_cmd, from, VK_IMAGE_LAYOUT_GENERAL, g_arenas[c.to.arena].buffer, 1, &r);
     if (msaa) barrier();  // ensure copy completes before the next present reuses g_resolve_image
