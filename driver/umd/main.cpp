@@ -6,6 +6,7 @@
 
 #include "client.hpp"
 #include "ddi.hpp"
+#include "video.hpp"
 
 using namespace gpu;
 
@@ -1229,6 +1230,7 @@ HRESULT WINAPI sub_object(Handle, UINT id, SIZE_T size, void* in, SIZE_T, void*)
         t[CheckVideoProcessorFormatConversion] = fn(no_conversion);
         t[GetCryptoSessionPrivateDataSize] = fn(no_private_data);
     }
+    fill_video_funcs(t, id == 3 ? kVideoFunctions2 : kVideoFunctions);
     return S_OK;
 }
 
@@ -1427,6 +1429,18 @@ HRESULT WINAPI caps(Handle, const CapsArgs* a) {
 }
 
 }  // namespace
+
+Client* umd_client(Handle h) { return dev(h).client; }
+u32 umd_context(Handle h) { return dev(h).context; }
+void umd_resource_info(Handle res, u32& id, u32& width, u32& height, u32& format, Slice& mem) {
+    auto* r = static_cast<Resource*>(res.p);
+    if (!r) { id = width = height = format = 0; mem = {}; return; }
+    id = r->id;
+    width = r->width;
+    height = r->height;
+    format = r->format;
+    mem = r->memory;
+}
 
 extern "C" HRESULT WINAPI OpenAdapter10_2(OpenAdapterArgs* a) {
     if (!Client::get()) return E_FAIL;

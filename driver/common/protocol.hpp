@@ -69,6 +69,7 @@ enum class Op : u32 {
     DepthState, Raster, StreamTargets,
     ClearTarget, ClearDepth, ClearUav, ClearRects, Draw, DrawIndexed, DrawIndirect, Dispatch, DispatchIndirect, DrawAuto, BeginQuery, EndQuery, Predicate,
     CreateQuery, DestroyQuery, CopyCount,
+    CreateVideoDecoder, DestroyVideoDecoder, DecodeVideo, VideoBlt,
 };
 
 struct Command {
@@ -131,6 +132,17 @@ struct IndirectCmd : Command { u32 buffer, offset, indexed, pad; };
 struct DispatchCmd : Command { u32 x, y, z, pad; };
 struct QueryCmd : Command { u32 id, type; Place result; };  // CreateQuery and EndQuery say where the result goes
 struct CopyCountCmd : Command { u32 to, offset; Place counter; };
+struct VideoDecoderCmd : Command { u32 id, profile, width, height, format, pad; };
+struct DecodeVideoCmd : Command {
+    u32 decoder, image, layer, pad;
+    Place pic, qm, bit;
+    u32 pic_size, qm_size, bit_size, pad2;
+};
+struct VideoBltCmd : Command {
+    u32 dst_image, dst_layer, src_image, src_layer;
+    u32 dst_x, dst_y, dst_w, dst_h;
+    u32 src_x, src_y, src_w, src_h;
+};
 
 enum class QueryType : u32 { Occlusion, OcclusionAny, Timestamp, Statistics, StreamOut };
 

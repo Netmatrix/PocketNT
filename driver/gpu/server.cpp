@@ -20,6 +20,8 @@
 #include <unistd.h>
 #include <vulkan/vulkan.h>
 
+#include "video.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -2915,6 +2917,52 @@ void run(const Command* c) {
         track({b->at.arena, b->at.offset + k.offset}, 4, true);
         VkBufferCopy r{k.counter.offset, b->at.offset + k.offset, 4};
         vkCmdCopyBuffer(g_cmd, g_arenas[k.counter.arena].buffer, g_arenas[b->at.arena].buffer, 1, &r);
+        g_dirty = true;
+        break;
+    }
+    case Op::CreateVideoDecoder: {
+        auto& k = as<VideoDecoderCmd>(c);
+        video_create_decoder(k.id, k.profile, k.width, k.height);
+        break;
+    }
+    case Op::DestroyVideoDecoder: {
+        video_destroy_decoder(as<ObjectCmd>(c).id);
+        break;
+    }
+    case Op::DecodeVideo: {
+        auto& k = as<DecodeVideoCmd>(c);
+        Image* im = g_images.get(k.image);
+        if (!im || !k.bit_size) break;
+        const void* pic = k.pic.arena ? (g_arenas[k.pic.arena].map + k.pic.offset) : nullptr;
+        const void* qm = k.qm.arena ? (g_arenas[k.qm.arena].map + k.qm.offset) : nullptr;
+        const void* bit = k.bit.arena ? (g_arenas[k.bit.arena].map + k.bit.offset) : nullptr;
+        std::vector<u8> rgba;
+        if (video_decode_frame(k.decoder, pic, k.pic_size, qm, k.qm_size, bit, k.bit_size,
+                               im->width(0), im->height(0), rgba) && !rgba.empty()) {
+            outside();
+            u32 w = im->width(0), h = im->height(0);
+            auto [buffer, p] = scratch(rgba.size());
+            memcpy(p, rgba.data(), rgba.size());
+            VkBufferImageCopy r{0, w, h, {VK_IMAGE_ASPECT_COLOR_BIT, 0, k.layer, 1}, {0, 0, 0}, {w, h, 1}};
+            vkCmdCopyBufferToImage(g_cmd, buffer, im->image, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
+            g_dirty = true;
+        }
+        break;
+    }
+    case Op::VideoBlt: {
+        auto& k = as<VideoBltCmd>(c);
+        Image *to = g_images.get(k.dst_image), *from = g_images.get(k.src_image);
+        if (!to || !from) break;
+        outside();
+        u32 sx = k.src_x, sy = k.src_y, sw = k.src_w ? k.src_w : from->width(0), sh = k.src_h ? k.src_h : from->height(0);
+        u32 dx = k.dst_x, dy = k.dst_y, dw = k.dst_w ? k.dst_w : to->width(0), dh = k.dst_h ? k.dst_h : to->height(0);
+        VkImageBlit r{
+            {from->aspects(), 0, k.src_layer, 1},
+            {{int(sx), int(sy), 0}, {int(sx + sw), int(sy + sh), 1}},
+            {to->aspects(), 0, k.dst_layer, 1},
+            {{int(dx), int(dy), 0}, {int(dx + dw), int(dy + dh), 1}},
+        };
+        vkCmdBlitImage(g_cmd, from->image, VK_IMAGE_LAYOUT_GENERAL, to->image, VK_IMAGE_LAYOUT_GENERAL, 1, &r, VK_FILTER_LINEAR);
         g_dirty = true;
         break;
     }
