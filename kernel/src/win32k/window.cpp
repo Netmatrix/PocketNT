@@ -476,6 +476,14 @@ void raise_window(Window* w) {
     }
 }
 
+Rect beside_maximized(Window* w, int side) {
+    if ((w->style() & (WS_CAPTION | WS_MAXIMIZE | WS_MINIMIZE)) != (WS_CAPTION | WS_MAXIMIZE) || w->view_w || w->has_shape || w->server_proc) return {};
+    const Rect work = work_area(), r = w->rect();
+    if (r.left > work.left || r.right < work.right || r.left < 0 || r.right > screen_w()) return {};
+    return side ? Rect{work.right, std::max(r.top, 0), screen_w(), std::min(r.bottom, work.bottom)}
+                : Rect{0, std::max(r.top, 0), work.left, std::min(r.bottom, work.bottom)};
+}
+
 Window* window_from_point(i32 x, i32 y, bool all) {
     auto inside = [&](const Rect& r) { return x >= r.left && y >= r.top && x < r.right && y < r.bottom; };
     Window* found = nullptr;
@@ -483,7 +491,8 @@ Window* window_from_point(i32 x, i32 y, bool all) {
     for (;;) {
         Window* hit = nullptr;
         for (Window* k = level->first_child(); k; k = k->next()) {
-            if (!k->visible() || k->destroying || !inside(k->rect())) continue;
+            if (!k->visible() || k->destroying) continue;
+            if (!inside(k->rect()) && !(level == desktop() && (inside(beside_maximized(k, 0)) || inside(beside_maximized(k, 1))))) continue;
             if (level == desktop() && !in_front_view(k)) continue;
             if (!all && level != desktop() && (k->style() & WS_DISABLED)) continue;
             if ((k->exstyle() & 0x80020) == 0x80020) continue;  // layered and transparent: mouse goes through
@@ -1033,6 +1042,20 @@ static Rect minimized_place(Window* w) {
     }
 }
 
+// Programs open their windows as large as suits a monitor. On a phone, above all upright and with everything drawn large, the
+// buttons of such a window are off the screen, and its edges, too: one that can be sized gets a size and a place that fit. True if they
+// are others.
+bool fit_screen(Window* w, Rect& r) {
+    if (!w->top_level() || !(w->style() & WS_THICKFRAME) || (w->style() & WS_CAPTION) != WS_CAPTION || (w->exstyle() & WS_EX_TOOLWINDOW) || w->view_w) return false;
+    const Rect work = work_area();
+    const i32 edge = 2 * frame_width(w);  // most of the frame cannot be seen
+    if (r.left >= work.left - edge && r.top >= work.top - edge && r.right <= work.right + edge && r.bottom <= work.bottom + edge) return false;
+    const i32 cx = std::min(r.width(), work.width()), cy = std::min(r.height(), work.height());
+    const i32 x = std::max(work.left, std::min(r.left, work.right - cx)), y = std::max(work.top, std::min(r.top, work.bottom - cy));
+    r = Rect{x, y, x + cx, y + cy};
+    return true;
+}
+
 bool show_window(Call& c, Window* w, u32 cmd) {
     if (!w || w->dead) return false;
     bool was = w->visible();
@@ -1081,7 +1104,10 @@ bool show_window(Call& c, Window* w, u32 cmd) {
         } else if (normal && (st & (WS_MINIMIZE | WS_MAXIMIZE))) {
             w->style() &= ~(WS_MINIMIZE | WS_MAXIMIZE);
             if (w->have_normal) r = w->normal;
+            fit_screen(w, r);
             flags = (flags & ~3u) | 0x20;
+        } else if (w->tell_size && !minimize && !(st & (WS_MINIMIZE | WS_MAXIMIZE)) && fit_screen(w, r)) {
+            flags &= ~3u;
         }
         if (cmd == 4 || cmd == 8 || cmd == 7 || (!top && !(w->exstyle() & 0x40 /*WS_EX_MDICHILD*/))) flags |= 0x10;
     }

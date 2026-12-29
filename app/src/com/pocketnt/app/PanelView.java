@@ -72,6 +72,16 @@ final class PanelView extends View {
         unit = dpi / 96f;
     }
 
+    private boolean zoomable = true;  // with two fingers
+
+    void setZoomable(boolean on) {
+        zoomable = on;
+        if (on || zoom == 1) return;
+        zoom = 1;
+        panX = panY = 0;
+        invalidate();
+    }
+
     /** When true, zoomed or scaled frames use bilinear filtering; 1:1 frames always stay crisp. */
     void setSmoothWhenZoomed(boolean smooth) {
         if (smoothWhenZoomed == smooth) return;
@@ -168,7 +178,8 @@ final class PanelView extends View {
             canvas.drawBitmap(b, null, dst, paint);
         }
         if (!composing.isEmpty() && typed == null) drawComposing(canvas, scale);
-        if (ownPointer()) drawCursor(canvas);
+        if (ownPointer() && (!pointerHidden || hasPointerCapture())) drawCursor(canvas);
+        tellPointer();
     }
 
     /** Fits the frame into the view, with zoom and pan; the same rectangle maps touches to the desktop. */
@@ -214,6 +225,30 @@ final class PanelView extends View {
         float size = dp(26 + 6 * z);  // as large as Android's own for a mouse
         boolean pressed = virtualButtons != 0 || SystemClock.uptimeMillis() < clickPulseUntil;
         cursorArt.draw(canvas, cursorShape, x, y, size, pressed ? 0.9f : 1f);
+    }
+
+    interface PointerSeen {
+        /** Where the pointer is drawn, in this view; far away when none is. */
+        void at(float x, float y);
+    }
+
+    private boolean pointerHidden;
+
+    /** The virtual mouse's pointer is not drawn while nobody touches the screen, as over a video. A real mouse's stays. */
+    void hidePointer(boolean on) {
+        if (on == pointerHidden) return;
+        pointerHidden = on;
+        invalidate();
+    }
+
+    private PointerSeen pointerSeen = (x, y) -> { };
+
+    void onPointerSeen(PointerSeen p) { pointerSeen = p; }
+
+    private void tellPointer() {
+        Bitmap b = shown;
+        if (!ownPointer() || !cursorKnown || b == null || cursorX < 0 || cursorY < 0) pointerSeen.at(-1e6f, -1e6f);
+        else pointerSeen.at(dst.left + cursorX * dst.width() / b.getWidth(), dst.top + cursorY * dst.height() / b.getHeight());
     }
 
     /** What the input method composes, underlined at the caret, as Windows shows it inline. */
@@ -476,9 +511,11 @@ final class PanelView extends View {
         if (doing != Doing.TWO && doing != Doing.ZOOMING && doing != Doing.SCROLLING) return;
         float x = average(e, true), y = average(e, false), now = spanOf(e);
         if (doing == Doing.TWO) {
-            if (Math.abs(now - span0) > slop * 2) {
+            // Two fingers that scroll are never quite as fast as each other: it is a zoom only where they mostly go apart or together.
+            float apart = Math.abs(now - span0), along = (float) Math.hypot(x - downX, y - downY);
+            if (zoomable && apart > slop * 2 && apart > along * 1.5f) {
                 doing = Doing.ZOOMING;
-            } else if (Math.hypot(x - downX, y - downY) > slop) {
+            } else if (along > slop && (!zoomable || apart <= along * 1.5f)) {
                 doing = zoom > 1 ? Doing.ZOOMING : Doing.SCROLLING;
                 sideways = Math.abs(x - downX) > Math.abs(y - downY);
                 leftX = leftY = 0;
@@ -692,8 +729,10 @@ final class PanelView extends View {
             if (mouseMode) invalidate();
         }
         if (action == MotionEvent.ACTION_SCROLL) {
-            wheelUp += e.getAxisValue(MotionEvent.AXIS_VSCROLL) * 120;  // some turn by less than one of these at a time
-            wheelRight += e.getAxisValue(MotionEvent.AXIS_HSCROLL) * 120;
+            // Some turn by less than one of these at a time. More than one is Android's doing, which speeds a wheel up for its own
+            // lists: Windows' programs go three lines for each, and would go by whole screens.
+            wheelUp += Math.max(-1, Math.min(1, e.getAxisValue(MotionEvent.AXIS_VSCROLL))) * 120;
+            wheelRight += Math.max(-1, Math.min(1, e.getAxisValue(MotionEvent.AXIS_HSCROLL))) * 120;
             int up = (int) wheelUp, right = (int) wheelRight;
             wheelUp -= up;
             wheelRight -= right;
@@ -1143,11 +1182,11 @@ final class PanelView extends View {
         clickAtCursor(bit);
     }
 
-    /** The dock's wheel: dy is how far the finger went down the screen, in view pixels. */
+    /** The dock's wheel: dy is how far the finger went down the screen, in view pixels. It turns as a mouse's: pulled down, the page goes on. */
     void dockWheel(float dy) {
         if (!mouseMode) return;
         sideways = false;
-        scroll(0, dy);
+        scroll(0, -dy);
     }
 
     private void releaseVirtualMouse() {
@@ -1378,6 +1417,7 @@ final class PanelView extends View {
     private int keyboardHeight;
 
     private boolean byItself;  // it came up for a text field, and goes with it
+    private boolean onlyAsked;
     private final Runnable matchKeyboard = this::matchKeyboard;
     private IntUnaryOperator onKeyboard = h -> 0;
 
@@ -1386,12 +1426,17 @@ final class PanelView extends View {
         onKeyboard = r;
     }
 
+    /** With a button for the keyboard on the screen it comes and goes only as the user asks. */
+    void keyboardOnlyAsked(boolean on) {
+        onlyAsked = on;
+    }
+
     void toggleKeyboard() {
         byItself = false;
         showKeyboard(!keyboardWanted);
     }
 
-    private void showKeyboard(boolean show) {
+    void showKeyboard(boolean show) {
         InputMethodManager imm = getContext().getSystemService(InputMethodManager.class);
         keyboardWanted = show;
         if (show) {
@@ -1405,6 +1450,7 @@ final class PanelView extends View {
 
     /** The keyboard comes up when the user has touched a text field, and goes when it loses the caret. */
     private void matchKeyboard() {
+        if (onlyAsked) return;
         Configuration c = getResources().getConfiguration();
         if (c.keyboard == Configuration.KEYBOARD_QWERTY && c.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO) return;
         if (caret.isEmpty()) {
@@ -1540,6 +1586,11 @@ final class PanelView extends View {
     void latch(int which) {
         latched ^= which;
         onLatched.run();
+    }
+
+    /** A key that lies on the desktop (ScreenKeys) goes down or up. */
+    void screenKey(int vk, boolean down) {
+        if (link != null) link.key(vk, down);
     }
 
     /** Presses a key with what is held for it. */

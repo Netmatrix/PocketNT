@@ -9,10 +9,11 @@ Last tested with PocketNT 0.2.6 and Windows 11 26H2. The website has [the same l
 
 ## With one tap
 
-**Get programs** in the menu installs Google Chrome, VLC, Notepad++ and 7-Zip. The app downloads each from its maker's own site and
-unpacks it inside Windows ([get.cmd](../app/res/raw/get.cmd)), so a 32-bit installer is no obstacle, and puts it on
-the desktop and in Start. Everything but Chrome, which is always the newest, is checked against a known SHA-256. Chrome installed
-this way does not update itself: install it again for a newer one.
+**Get programs** in the menu installs the basics, Google Chrome, VLC, Notepad++ and 7-Zip, and as an everyday tool Everything, which finds files
+by their name. The app downloads each from its maker's own site and unpacks it inside Windows ([get.cmd](../app/res/raw/get.cmd)), so a 32-bit installer is no obstacle, and puts it on
+the desktop and in Start. It is the newest version: Google has it always at the same address, and for the others the lists of
+[Scoop](https://scoop.sh), a package manager for Windows, have the address of the maker's file for ARM64 and its SHA-256. Without them the app
+takes the version it knows. Nothing installed this way updates itself: install it again for a newer one.
 
 ## With windows
 
@@ -93,6 +94,7 @@ version where there is one: it starts faster and needs less memory.
 | [Daggerfall Unity](https://www.dfworkshop.net/) | the x64 zip | reaches its menu, drawn by the GPU |
 | [MoreLogin](https://www.morelogin.com/) 2.77.0 | its installer, with 7-Zip | its window opens. We did not log in, so what comes after is **not tried** |
 | [Steam](https://store.steampowered.com/about/) | its installer | installs, updates itself and shows its sign-in. We did not sign in, so games are **not tried** |
+| [LINE](https://line.me/) 26.7 | its installer | installs, and shows its sign-in with the QR code, since 0.2.7. We did not sign in, so what comes after is **not tried** |
 | [Visual C++ libraries](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | Microsoft's `vc_redist.x64.exe` | installs |
 | [WinRust](https://github.com/HuhDept/WinRust) 0.9.0 | its installer | a desktop of its own: taskbar, Start and file manager work. Its file search **does not get installed**: it needs the Task Scheduler |
 
@@ -113,6 +115,7 @@ version where there is one: it starts faster and needs less memory.
 | [MPC-HC](https://github.com/clsid2/mpc-hc) 2.8.7 | the x86 zip | its window opens |
 | [Python](https://www.python.org/) 3.15.3 | the win32 zip | a script |
 | [Visual C++ libraries](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | Microsoft's `vc_redist.x86.exe` | installs |
+| [Visual C++ 2005 and 2008 libraries](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | the MSIs in Microsoft's `vcredist_x86.exe` | install, and programs find their DLLs; 2005 takes minutes |
 | [ZeroTier One](https://www.zerotier.com/download/) | its MSI | installs, **but its network** needs a driver and cannot work |
 
 ## Reported by users

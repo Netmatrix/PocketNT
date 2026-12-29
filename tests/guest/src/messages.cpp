@@ -179,6 +179,10 @@ int main(int argc, char** argv) {
     // A thread that does nothing but wait for messages is fine; one that never comes back is hung.
     DWORD_PTR result = 0;
     Sleep(5500);
+    // Windows that do not answer get a ghost, unless the program asks for none (32-bit CEF programs do, #381).
+    using DisableGhosts = ULONG_PTR(WINAPI*)();
+    const auto disable = reinterpret_cast<DisableGhosts>(GetProcAddress(GetModuleHandleW(L"win32u.dll"), "NtUserDisableProcessWindowsGhosting"));
+    printf("no ghosts: %d\n", disable && (disable() & 0xffffffff) == 1);
     printf("idle: %s\n", IsHungAppWindow(g_other) ? "hung" : "not hung");
     // Messages that are sent go before posted ones: wait until it is at work.
     PostMessageW(g_other, WM_USER + 4, reinterpret_cast<WPARAM>(go), 0);

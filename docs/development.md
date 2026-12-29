@@ -60,7 +60,7 @@ The Direct3D driver and the audio library are Windows DLLs, built with zig. `mak
 into the root if they are built; to replace them:
 
 ```bash
-./scripts/build_driver.sh && adb push build/guest/pntd3d.dll build/guest/pntaudio.dll /data/local/tmp/pnt/rootfs/Windows/System32/
+./scripts/build_driver.sh && adb push build/guest/pntd3d.dll build/guest/pntaudio.dll build/guest/pntsxs.dll /data/local/tmp/pnt/rootfs/Windows/System32/
 ```
 
 So is the shell, `pntshell.exe`, which shows the desktop, Start and the taskbar:
@@ -194,6 +194,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `sharing` | Share modes, and files that are mapped, run or deleted while open |
 | `profile` | `LoadUserProfile` keeps the person's own profile |
 | `answers` | what programs are told about sockets, jobs, processes, memory and window classes, and the counters Task Manager reads; services that share processes |
+| `hardware` | processor identity, topology, caches, frequencies, SMBIOS, system identity and DXGI through the standard Windows interfaces |
 | `clients` | Services go on when many of their clients end, some of them in the middle of a call |
 | `textures` | Textures that two devices of a program share: with handles, numbers, keyed mutexes and fences, with WARP and with the GPU |
 | `video` | A Direct3D device for video, and what 11.1 added: part of a view cleared, constants from an offset |

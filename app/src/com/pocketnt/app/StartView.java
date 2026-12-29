@@ -21,6 +21,8 @@ final class StartView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint plusPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint versionPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final String versionLabel;
     private final boolean moves = ValueAnimator.areAnimatorsEnabled();
     private long since;
     private boolean ready;
@@ -33,6 +35,15 @@ final class StartView extends View {
         textPaint.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         plusPaint.setColor(0xFF3BB6FD);
         plusPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        versionPaint.setColor(0xAAFFFFFF);
+        versionPaint.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        String v = "";
+        try {
+            String name = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName;
+            if (name != null && !name.isEmpty()) v = "v" + name;
+        } catch (Exception ignored) {
+        }
+        versionLabel = v;
     }
 
     void ready() {
@@ -94,11 +105,14 @@ final class StartView extends View {
         float textSize = Math.min(28f * dp, w / 14f);
         textPaint.setTextSize(textSize);
         plusPaint.setTextSize(textSize * 1.15f);
+        versionPaint.setTextSize(textSize * 0.55f);
 
         String title = "Windows pocket NT";
         float titleW = textPaint.measureText(title);
         float plusW = plusPaint.measureText(" +");
-        float totalW = titleW + plusW;
+        float versionGap = versionLabel.isEmpty() ? 0f : textSize * 0.25f;
+        float versionW = versionLabel.isEmpty() ? 0f : versionPaint.measureText(versionLabel);
+        float totalW = titleW + plusW + versionGap + versionW;
         float startX = cx - totalW / 2f;
         float textY = cy + 36f * dp + (1f - textAppear) * 10f * dp;
 
@@ -121,6 +135,11 @@ final class StartView extends View {
             plusPaint.setAlpha(Math.round(255 * plusAppear * alpha));
             canvas.drawText("+", -plusPaint.measureText("+") / 2f, textSize * 0.35f, plusPaint);
             canvas.restore();
+
+            if (!versionLabel.isEmpty()) {
+                versionPaint.setAlpha(Math.round(170 * plusAppear * alpha));
+                canvas.drawText(versionLabel, startX + titleW + plusW + versionGap, textY - textSize * 0.05f, versionPaint);
+            }
         }
 
         // 4. Windows 11-style spinning progress ring

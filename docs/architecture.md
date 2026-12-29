@@ -36,8 +36,10 @@ are. For everything in `C:\Windows` and `C:\Program Files`, `image.cpp` keeps a 
 (`rootfs.images`) that can be: laid out as in memory, and relocated to an address of its own, the same in every
 process. The pages of a DLL are then in memory once, and the phone can drop them and read them again. On the
 Pixel the desktop's 13 processes take about 255 MB this way and 620 MB without. A copy is made when an image is first
-used, and again when its file has changed. Android does not let an app run pages of a file that were written to,
-so code that a program patches becomes memory of its own (`vm.cpp`).
+used, and again when its file has changed. This also covers installed programs under the user's `AppData`; daily cleanup removes stale entries and trims
+the cache to 1 GiB. Verbose logs report the time spent mapping each image. Android does not
+let an app run pages of a file that were written to, so code that a program patches becomes memory of its own
+(`vm.cpp`).
 
 ## System calls
 
@@ -125,7 +127,10 @@ x64 programs. What differs is listed in the file, and `image.cpp` applies it whe
 
 **Several versions of one DLL.** Windows makes an activation context from a program's manifest and the
 assemblies in WinSxS. Here (`sxs.cpp`) it says two things: common controls are always version 6, and
-where the DLLs of private assemblies are, which are directories next to the program.
+where the DLLs of assemblies are. Private assemblies are directories next to the program. Shared ones, such as the libraries
+of Visual C++ 2005 and 2008, are put into WinSxS by installers, through `sxs.dll`. Windows' own leaves that to its servicing service,
+which PocketNT does not have, so programs get `pntsxs.dll` (`driver/sxs`): it keeps shared assemblies as files, and passes the rest on to
+Windows' `sxs.dll`. Of several versions of a shared DLL, programs get the newest.
 
 **x64 programs.** PocketNT has no translator. Windows 11 for Arm brings one, Prism (`xtajit64.dll`), an ordinary DLL that `ntdll` loads
 into the process of an x64 program. System DLLs run in their x64 view, whose code is still ARM64 (Microsoft calls it
@@ -141,13 +146,13 @@ into the process of an x64 program. System DLLs run in their x64 view, whose cod
   it would translate code beside data anew each time it runs;
 - x64 programs may read and write at any address in an order that ARM64 only guarantees at aligned ones: such an access
   faults, and the kernel does it;
-- the drivers for graphics and sound are also built for x64 (`pntd3d64.dll`, `pntaudio64.dll`).
+- the drivers for graphics and sound are also built for x64 (`pntd3d64.dll`, `pntaudio64.dll`), and so is `pntsxs64.dll`.
 
 **32-bit programs.** They run with Microsoft's `wow64.dll`, `wow64win.dll` and `xtajit.dll`, over the 32-bit DLLs in `SysWOW64`. A process
 has both: the 32-bit side below 4 GB, the 64-bit one above. `wow64.dll` turns most system calls into those of 64 bits; what it passes on as it is, the
 kernel reads and writes in the 32-bit layout (`g_wow`): the parameters of window messages and hooks, requests to devices
 such as sockets, attributes and headers of messages between ports. The drivers for graphics and sound are also built
-for x86 (`pntd3d32.dll`, `pntaudio32.dll`).
+for x86 (`pntd3d32.dll`, `pntaudio32.dll`), as is `pntsxs32.dll`.
 
 **Job objects.** Processes can be put into jobs, with their limits and notifications. The limit on the
 number of processes and ending with the job are enforced; memory and time limits are only kept (`nt/job.cpp`).
@@ -331,7 +336,7 @@ Known limits:
 as `lib/arm64-v8a/libpocketnt.so`, since an app may only execute files from its native
 library directory; `libpntgpu.so` next to it is `pntgpu`. The app imports a root into its
 private files, or makes one on the phone (below). `libpntsound.so` is `pntsound`. The APK also carries
-`pntshell.exe`, `pntd3d.dll` and `pntaudio.dll` and replaces those in the root when they differ.
+`pntshell.exe`, `pntd3d.dll`, `pntaudio.dll` and `pntsxs.dll` and replaces those in the root when they differ.
 
 `Session` starts the kernel (`--session`) and lives as long as the app, kept alive by a foreground service.
 `MainActivity` shows the desktop, `ProgramActivity` one program's window. Each connects to the host's socket on its

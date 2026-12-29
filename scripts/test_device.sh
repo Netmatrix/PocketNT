@@ -46,7 +46,10 @@ adb shell "TZ=UTC touch -t 202601150000 $PNT_DIR/rootfs/t/_helper.cmd"
 # Programs in tests/guest/src are built with zig, which has the Windows headers and libraries.
 if command -v zig >/dev/null; then
     [ "${NO_BUILD:-0}" = 1 ] || ./scripts/build_driver.sh >/dev/null
-    [ -f build/guest/pntd3d.dll ] && adb push -q build/guest/pnt{d3d,audio,vk}{,64}.dll "$PNT_DIR/rootfs/Windows/System32/"
+    [ -f build/guest/pntd3d.dll ] && adb push -q build/guest/pnt{d3d,audio,vk,sxs}{,64}.dll "$PNT_DIR/rootfs/Windows/System32/"
+    if [ -n "${X86:-}" ]; then
+        for d in d3d audio vk sxs; do adb push -q build/guest/pnt${d}32.dll "$PNT_DIR/rootfs/Windows/SysWOW64/pnt$d.dll"; done
+    fi
     cpu=aarch64 dir=build/guest
     [ -n "${X64:-}" ] && cpu=x86_64 dir=build/guest/x64
     [ -n "${X86:-}" ] && cpu=x86 dir=build/guest/x86
@@ -60,6 +63,7 @@ if command -v zig >/dev/null; then
     }
     mkdir -p build/guest/x64 build/guest/x86
     guest graphics -ld2d1 -ldwrite -ld3d11 -ldxgi -ldcomp -ld3dcompiler_47 -luser32 -lgdi32
+    guest hardware -ldxgi -ladvapi32 -lntdll
     [ -n "${X86:-}" ] || guest atomics
     guest changes
     guest starting
@@ -72,8 +76,10 @@ if command -v zig >/dev/null; then
     guest threads -lgdi32 -luser32
     guest known -luser32 tests/guest/src/known.rc
     guest sharing
+    guest assemblies
     guest hotkeys -luser32
     guest clip -luser32
+    guest icons -luser32 -lgdi32
     guest maximize -luser32
     guest mirrored -luser32 -lgdi32
     guest links -luser32
@@ -92,6 +98,7 @@ if command -v zig >/dev/null; then
     guest vk_smoke
     guest vk_triangle
     guest vk_objects
+    guest vk_draw
     guest workgroup -lnetapi32
     guest clock -lapi-ms-win-core-realtime-l1-1-1
     guest display -ldxgi -luser32

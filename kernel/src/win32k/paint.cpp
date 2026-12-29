@@ -158,21 +158,22 @@ static void caption_glyph(Painter& p, const Rect& b, int kind, u32 px, bool opti
 
 // The buttons at the end of the caption, y0 being its top and x1 its right end. Returns where they begin.
 static i32 caption_buttons(Painter& p, Window* w, i32 x1, i32 y0, i32 height, bool optical_center = false) {
-    u32 style = w->style(), ex = w->exstyle(), ink = w->nc_active ? 0x000000 : 0x808080;
+    u32 style = w->style(), ex = w->exstyle(), ink = !w->nc_active ? 0x808080 : w->dark ? 0xFFFFFF : 0x000000;
+    const u32 faint = w->dark ? 0x5A5A5A : 0xC0C0C0;
     if (!(style & WS_SYSMENU)) return x1;
     i32 bx = x1, bw = (style & WS_MINIMIZE) || (ex & WS_EX_TOOLWINDOW) ? dp(28) : dp(46);
     auto button = [&](u32 hit, int kind, u32 px) {
         bx -= bw;
         if (w->pressed == hit) {
-            p.fill(Rect{bx, y0, bx + bw, y0 + height}, hit == 20 ? 0xC42B1C : 0xE0E0E0);
+            p.fill(Rect{bx, y0, bx + bw, y0 + height}, hit == 20 ? 0xC42B1C : w->dark ? 0x454545 : 0xE0E0E0);
             if (hit == 20) px = 0xFFFFFF;
         }
         caption_glyph(p, Rect{bx, y0, bx + bw, y0 + height}, kind, px, optical_center);
     };
     button(20, 0, ink);
     if (style & (WS_MAXIMIZEBOX | WS_MINIMIZEBOX)) {
-        button(9, (style & (WS_MAXIMIZE | WS_MINIMIZE)) ? 2 : 1, (style & WS_MAXIMIZEBOX) ? ink : 0xC0C0C0);
-        button(8, 3, (style & WS_MINIMIZEBOX) ? ink : 0xC0C0C0);
+        button(9, (style & (WS_MAXIMIZE | WS_MINIMIZE)) ? 2 : 1, (style & WS_MAXIMIZEBOX) ? ink : faint);
+        button(8, 3, (style & WS_MINIMIZEBOX) ? ink : faint);
     }
     return bx;
 }
@@ -180,7 +181,7 @@ static i32 caption_buttons(Painter& p, Window* w, i32 x1, i32 y0, i32 height, bo
 // The frame where it is extended into the client area, for the compositor to put behind the window.
 void draw_glass(Painter& p, Window* w) {
     Rect r = w->rect();
-    p.fill(r, 0xFFFFFF);
+    p.fill(r, w->dark ? 0x202020 : 0xFFFFFF);
     if (w->client().top > r.top || !(w->style() & WS_THICKFRAME)) return;
     u32 line = to_pixel(w->nc_active ? sys_color(13) : 0xAAAAAA);
     p.fill(Rect{r.left, r.top, r.right, r.top + 1}, line);
@@ -243,7 +244,7 @@ void draw_frame(Window* w) {
             ++x0; ++y0; --x1; --y1;
         }
     };
-    u32 face = (style & WS_CAPTION) == WS_CAPTION ? 0xFFFFFF : to_pixel(sys_color(15));
+    u32 face = (style & WS_CAPTION) == WS_CAPTION ? (w->dark ? 0x202020 : 0xFFFFFF) : to_pixel(sys_color(15));
     if (style & WS_MINIMIZE) {
         frame(1, 0xAAAAAA);
     } else if ((style & (WS_THICKFRAME | WS_DLGFRAME | WS_BORDER)) || (ex & WS_EX_DLGMODALFRAME)) {
@@ -259,10 +260,10 @@ void draw_frame(Window* w) {
         const i32 cap_top = floating ? r.top + 1 : y0;
         Rect cap{x0, cap_top, x1, (style & WS_MINIMIZE) ? y1 : y0 + dp(23)};
         bool small = (ex & WS_EX_TOOLWINDOW) != 0;
-        p.fill(cap, floating ? (active ? 0xF3F4F6 : 0xF7F7F7) : 0xFFFFFF);
+        p.fill(cap, w->dark ? (active ? 0x202020 : 0x2B2B2B) : floating ? (active ? 0xF3F4F6 : 0xF7F7F7) : 0xFFFFFF);
         const i32 content_y = y0 - (y0 - cap_top + 1) / 2;
         i32 bx = x1, tx = x0 + dp(8);
-        u32 ink = active ? 0x000000 : 0x808080;
+        u32 ink = !active ? 0x808080 : w->dark ? 0xFFFFFF : 0x000000;
         if (style & WS_SYSMENU) {
             if (!small && !(ex & WS_EX_DLGMODALFRAME)) {
                 u64 icon = w->icon_small ? w->icon_small : w->icon ? w->icon : w->cls->icon_small ? w->cls->icon_small : w->cls->icon;

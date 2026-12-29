@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <asm/hwcap.h>
 #include <fcntl.h>
+#include <sys/auxv.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -16,12 +17,14 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <thread>
 
 #include "file.hpp"
 #include "fs.hpp"
 #include "image.hpp"
 #include "debug.hpp"
+#include "hostinfo.hpp"
 #include "ke.hpp"
 #include "log.hpp"
 #include "nt/accounts.hpp"
@@ -44,7 +47,7 @@ constexpr u32 TickCountMultiplier = 0x004, InterruptTime = 0x008, SystemTime = 0
               NtProductType = 0x264, ProductTypeIsValid = 0x268, NativeProcessorArchitecture = 0x26A,
               NtMajorVersion = 0x26C, NtMinorVersion = 0x270, ProcessorFeatures = 0x274, SuiteMask = 0x2D0,
               ActiveConsoleId = 0x2D8, CyclesPerYield = 0x2D6, NumberOfPhysicalPages = 0x2E8, QpcFrequency = 0x300, TickCount = 0x320,
-              Cookie = 0x330, ActiveProcessorCount = 0x3C0, ActiveGroupCount = 0x3C4,
+              Cookie = 0x330, UnparkedProcessorCount = 0x36A, ActiveProcessorCount = 0x3C0, ActiveGroupCount = 0x3C4,
               QpcBypassEnabled = 0x3C6, QpcShift = 0x3C7;
 }
 
@@ -140,17 +143,30 @@ static void setup_kusd() {
     *reinterpret_cast<u32*>(k + kusd::NtMinorVersion) = 0;
     // PF_* feature flags: those of every ARM64 processor, and those Linux says this one has. JavaScript engines
     // write FJCVTZS where flag 44 is set, and a processor before ARMv8.3 ends the program there.
-    for (int f : {2, 12, 19, 23, 25, 26, 27, 29}) k[kusd::ProcessorFeatures + f] = 1;
-    const unsigned long has = processor_features(), crypto = HWCAP_AES | HWCAP_PMULL | HWCAP_SHA1 | HWCAP_SHA2;
-    const struct { int flag; unsigned long needs; } optional[] = {
-        {30, crypto}, {31, HWCAP_CRC32}, {34, HWCAP_ATOMICS}, {43, HWCAP_ASIMDDP}, {44, HWCAP_JSCVT}, {45, HWCAP_LRCPC}};
-    for (auto& f : optional) k[kusd::ProcessorFeatures + f.flag] = (has & f.needs) == f.needs;
+    auto feature = [&](int f, bool on) { k[kusd::ProcessorFeatures + f] = on ? 1 : 0; };
+    for (int f : {2, 12, 18, 19, 23, 24, 25, 26, 27, 29}) feature(f, true);
+    const unsigned long has = processor_features();
+    const unsigned long has2 = getauxval(AT_HWCAP2);
+    feature(30, (has & (HWCAP_AES | HWCAP_PMULL | HWCAP_SHA1 | HWCAP_SHA2)) == (HWCAP_AES | HWCAP_PMULL | HWCAP_SHA1 | HWCAP_SHA2));
+    feature(31, has & HWCAP_CRC32);
+    feature(34, has & HWCAP_ATOMICS);
+    feature(43, has & HWCAP_ASIMDDP);
+    feature(44, has & HWCAP_JSCVT);
+    feature(45, has & HWCAP_LRCPC);
+    // Not SVE and SME: the contexts of threads that programs get and set have no room for their registers here.
+    feature(62, has & HWCAP_USCAT);
+    feature(64, has & HWCAP_SHA3);
+    feature(65, has & HWCAP_SHA512);
+    feature(66, has2 & HWCAP2_I8MM);
+    feature(67, (has & (HWCAP_FPHP | HWCAP_ASIMDHP)) == (HWCAP_FPHP | HWCAP_ASIMDHP));
+    feature(68, has2 & HWCAP2_BF16);
+    feature(69, has2 & HWCAP2_EBF16);
     *reinterpret_cast<u32*>(k + kusd::SuiteMask) = 0x110;  // single user terminal server
     *reinterpret_cast<u32*>(k + kusd::ActiveConsoleId) = 1;
     // Spin-wait backoff divides by this; Windows measures it at boot.
     *reinterpret_cast<u16*>(k + kusd::CyclesPerYield) = 10;
     *reinterpret_cast<u32*>(k + kusd::NumberOfPhysicalPages) =
-        static_cast<u32>(sysconf(_SC_PHYS_PAGES) * (sysconf(_SC_PAGESIZE) / 4096));
+        static_cast<u32>(host_memory().total / 4096);
     // Programs ask for the performance counter thousands of times a second: ntdll reads the processor's own, without a
     // system call, where this says so. QpcBias stays 0.
     *reinterpret_cast<u64*>(k + kusd::QpcFrequency) = performance_frequency();
@@ -162,6 +178,7 @@ static void setup_kusd() {
                                 __ATOMIC_SEQ_CST);
     *reinterpret_cast<u32*>(k + kusd::ActiveProcessorCount) = g_config.cpus;
     k[kusd::ActiveGroupCount] = 1;
+    *reinterpret_cast<u16*>(k + kusd::UnparkedProcessorCount) = static_cast<u16>(g_config.cpus);
     update_kusd();
     std::thread([] {
         for (;; sleep(60)) update_timezone();  // daylight saving time may begin or end
@@ -567,6 +584,8 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
 }
 
 [[noreturn]] void boot(const BootSpec& spec) {
+    const bool time_startup = g_verbose >= 1 && log_details();
+    const auto startup_began = time_startup ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     auto& as = AddressSpace::get();
     auto& proc = process();
     proc.pid = static_cast<u64>(getpid()) * 8;
@@ -644,6 +663,10 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
     if (!exe->img.runs()) fatal("%s is not a 64-bit program", narrow(image_dos).c_str());
     s = eb ? st::SUCCESS : map_image(exe, eb);
     if (!nt_success(s)) fatal("cannot map %s (0x%x)", narrow(image_dos).c_str(), s);
+    if (time_startup) {
+        const auto startup_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startup_began).count();
+        logf("[boot] %s mapped in %lld ms", narrow(image_dos).c_str(), static_cast<long long>(startup_ms));
+    }
     proc.image_base = eb;
     proc.image_path = dos_to_nt(image_dos);
     prepare_accounts(proc.image_path);

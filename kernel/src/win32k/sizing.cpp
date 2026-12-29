@@ -105,9 +105,16 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard, u64 from) {
                 if (w->dead) return;
                 now = r;
                 const Rect at = to_parent(w, r);
+                // Nobody is to see it between two sizes, with a part that is still blank. A program that is slow does not
+                // stop the picture for long.
+                if (!move) display().not_before = now_ms() + 100;
                 set_window_pos(c, w, 0, at.left, at.top, r.width(), r.height(), 0x14 | (move ? 1 : 0));
+                if (!move && !w->dead) update_now(c, w);
+                if (!move) {
+                    display().not_before = 0;
+                    display().ev.notify_all();
+                }
                 if (w->dead) return;
-                if (!move) update_now(c, w);
             }
             if (done) break;
             continue;

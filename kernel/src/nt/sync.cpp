@@ -314,11 +314,14 @@ using Clock = std::chrono::steady_clock;
 
 // Converts an NT timeout (NULL = infinite, negative = relative, positive = absolute) to a
 // deadline. Returns false for an infinite wait.
-static bool deadline_of(u64 timeout_ptr, Clock::time_point& out) {
+// SleepEx(INFINITE) asks for the most negative number there is: in nanoseconds it became 0, and the thread that
+// .NET keeps for its timers spun. What is longer than a hundred years is a hundred years.
+bool deadline_of(u64 timeout_ptr, Clock::time_point& out) {
     if (!timeout_ptr) return false;
+    constexpr int64_t longest = 864000000000ll * 36500;
     int64_t t = *gp<int64_t>(timeout_ptr);
-    int64_t rel_100ns = t < 0 ? -t : std::max<int64_t>(0, t - static_cast<int64_t>(system_time_100ns()));
-    out = Clock::now() + std::chrono::nanoseconds(rel_100ns * 100);
+    int64_t rel_100ns = t < 0 ? -std::max(t, -longest) : std::max<int64_t>(0, t - static_cast<int64_t>(system_time_100ns()));
+    out = Clock::now() + std::chrono::nanoseconds(std::min(rel_100ns, longest) * 100);
     return true;
 }
 

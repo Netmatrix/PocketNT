@@ -9,6 +9,7 @@ before looking for messages: 1 calls
 callback: other window, message 0, data 2, result 13
 callback: other window, message 1, data 3, result 4
 after: 3 calls
+no ghosts: 1
 idle: not hung
 busy: hung, sent 0, error 1460, given up in time
 later: 4, not hung

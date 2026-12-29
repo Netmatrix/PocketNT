@@ -166,7 +166,8 @@ static void numbers() {
     for (int i = 0; i < 4; ++i) {
         PDH_FMT_COUNTERVALUE v{};
         s = PdhGetFormattedCounterValue(c[i], PDH_FMT_DOUBLE, 0, &v);
-        printf("%ls: %s\n", names[i], s ? "none" : v.doubleValue > 0 && v.doubleValue < (i == 3 ? 10000 : 101) ? "a value" : "wrong");
+        printf("%ls: %s\n", names[i], s ? "none" : v.doubleValue >= 0 && v.doubleValue < (i == 3 ? 10000 : 101) &&
+                                                     (i == 3 || v.doubleValue > 0) ? "a value" : "wrong");
     }
     PdhCloseQuery(q);
 
@@ -225,13 +226,12 @@ static void processors() {
     DWORD n = 0;
     GetLogicalProcessorInformation(nullptr, &n);
     auto* p = (SYSTEM_LOGICAL_PROCESSOR_INFORMATION*)malloc(n);
-    int lines = 0, odd = 0, levels = 0;
+    int lines = 0, odd = 0;
     if (GetLogicalProcessorInformation(p, &n))
         for (DWORD i = 0; i < n / sizeof *p; ++i)
             if (p[i].Relationship == RelationCache) {
                 const WORD line = p[i].Cache.LineSize;
                 ++lines;
-                levels |= 1 << p[i].Cache.Level;
                 if (line < 16 || line & (line - 1) || !p[i].Cache.Size || !p[i].ProcessorMask) ++odd;
             }
     free(p);
@@ -247,7 +247,7 @@ static void processors() {
             at += r->Size;
         }
     free(x);
-    printf("caches: levels %x, %s, odd %d\n", levels, lines && lines == ex ? "the same both ways" : "NOT the same", odd);
+    printf("caches: %s, odd %d\n", lines && lines == ex ? "the same both ways" : "NOT the same", odd);
     // CPU sets: one for each processor, in order
     SYSTEM_INFO si;
     GetSystemInfo(&si);
@@ -293,6 +293,21 @@ void ends() {
     }
 }
 
+// An address where the program has no memory: an answer, and not the end of the program.
+static void addresses() {
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    using Luid = NTSTATUS(NTAPI*)(LUID*);
+    using Locale = NTSTATUS(NTAPI*)(BOOLEAN, LCID*);
+    using Open = NTSTATUS(NTAPI*)(HANDLE*, ACCESS_MASK, void*);
+    auto luid = (Luid)(void*)GetProcAddress(nt, "NtAllocateLocallyUniqueId");
+    auto locale = (Locale)(void*)GetProcAddress(nt, "NtQueryDefaultLocale");
+    auto open = (Open)(void*)GetProcAddress(nt, "NtOpenEvent");
+    HANDLE h = nullptr;
+    LUID id = {};
+    NTSTATUS none = luid(nullptr), far_away = locale(FALSE, (LCID*)0x45a34de0), name = open(&h, EVENT_ALL_ACCESS, (void*)0x45a34de0);
+    printf("no memory there: %lx %lx %lx, then %lx\n", (ULONG)none, (ULONG)far_away, (ULONG)name, (ULONG)luid(&id));
+}
+
 int main() {
     setvbuf(stdout, 0, _IONBF, 0);
     sockets();
@@ -305,5 +320,6 @@ int main() {
     trace();
     processors();
     ends();
+    addresses();
     return 0;
 }

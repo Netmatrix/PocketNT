@@ -98,6 +98,10 @@ static NTSTATUS query_usage(int host_pid, u32 cls, u64 buf, u32 len, u32* ret) {
             return put_fixed(buf, len, ret, v);
         }
         case 0x13: return put_fixed<u32>(buf, len, ret, 0);  // ProcessWx86Information
+        case 0x4D: {  // ProcessPowerThrottlingState {Version, ControlMask, StateMask}: the system decides
+            const u32 v[3] = {1, 0, 0};
+            return put_fixed(buf, len, ret, v);
+        }
         case 0x26: {  // ProcessCycleTime {accumulated, current}
             u64 v[2] = {(h.user + h.kernel) * 200, interrupt_time_100ns() * 200};
             return put_fixed(buf, len, ret, v);
@@ -106,7 +110,7 @@ static NTSTATUS query_usage(int host_pid, u32 cls, u64 buf, u32 len, u32* ret) {
     return st::INVALID_INFO_CLASS;
 }
 
-static bool is_usage(u32 cls) { return cls == 1 || cls == 2 || cls == 3 || cls == 4 || cls == 0x13 || cls == 0x26; }
+static bool is_usage(u32 cls) { return cls == 1 || cls == 2 || cls == 3 || cls == 4 || cls == 0x13 || cls == 0x26 || cls == 0x4D; }
 
 constexpr int kNiceIdle = 15, kNiceBelow = 7;  // what the priority classes are to Linux
 

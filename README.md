@@ -11,7 +11,7 @@ a translator for them, Prism, and PocketNT runs it.
 
 [![Watch the video on YouTube: PocketNT 0.2.0 runs x64 Windows programs on a Pixel 10 Pro](site/static/images/video-x64.jpg)](https://youtu.be/5ws9RY33JBY)
 
-**New in 0.2.6: Windows in 19 languages**, Claude Code, Codex and Visual Studio Code with their own installers, and Windows' files in Android's file manager. The video above shows x64 programs, new in 0.2.0 (1:40). The first video shows the way
+**New in 0.2.9: many fixes**: a quick Start, less memory, portrait or landscape, single keys on the screen for games, and the GPU on more phones. 0.2.8 made the download of Windows go on over a bad connection, and 0.2.7 brought a clearer menu, programs that follow a dark Android, and help when Android ends Windows. The video above shows x64 programs, new in 0.2.0 (1:40). The first video shows the way
 [from the download of Windows to its desktop](https://youtu.be/SWrLO1bKi5s) (1:49):
 
 [<img src="site/static/images/video.jpg" width="320" alt="Watch the first video on YouTube: PocketNT 0.1.0, from the download of Windows to its programs">](https://youtu.be/SWrLO1bKi5s)
@@ -73,7 +73,7 @@ Windows. Do not use PocketNT to open what you do not trust.
 
 You need an arm64 phone or tablet with Android 10 or later, about 14 GB of free space, and a license for Windows 11. No computer, no root.
 
-1. Download the APK from the [releases](https://github.com/everettjf/PocketNT/releases) and open it on the phone.
+1. Download the APK from the [releases](https://github.com/everettjf/PocketNT/releases) and open it on the phone. [If Google Play Protect warns](docs/use.md#when-google-play-protect-warns).
 2. Choose the language of Windows, one of 19, and accept Microsoft's terms.
 3. Tap *Download and install*. The app contains no Windows files; it downloads Windows from Microsoft's server, 6.4 GB, checks it and installs it.
 
@@ -116,6 +116,7 @@ Also on [pocketnt.com](https://pocketnt.com/docs/install), with a [blog](https:/
 - [Programs that work](docs/programs.md): what was tried, where to get it, how to install it; also as [a list to search](https://pocketnt.com/software)
 - [The Windows image](docs/windows-image.md): where to get it, which files work
 - [Architecture](docs/architecture.md): how each part works
+- [Hardware reporting](docs/hardware.md): what Windows programs are told about the phone's CPU, GPU and memory
 - [Development](docs/development.md): build, run from a shell, debug, test
 - [Roadmap](docs/roadmap.md): what is done, what comes next, known limits
 - [Changelog](CHANGELOG.md)
@@ -133,9 +134,21 @@ natively on a phone, on a kernel made for them, and gave us the idea for PocketN
 
 ## License
 
-[GPL-3.0](LICENSE). You may use, study, change and share PocketNT; what you distribute that is built on it has to be
+[GPL-3.0](LICENSE), with [additional terms](ADDITIONAL-TERMS.md) for the name and the icon. You may use, study, change and share PocketNT; what you distribute that is built on it has to be
 under the same license, with its source. The license covers PocketNT only. Windows and the programs you run have
 their own.
+
+### Name and icon
+
+Forks are welcome, under a name of their own. The license gives no right to the name PocketNT or to its icon, and the
+[additional terms](ADDITIONAL-TERMS.md), which belong to the license, say what a changed version that you publish has to do:
+
+- have a name of its own, not "PocketNT" with something added or a name like it, and an icon of its own. "Based on PocketNT" in the description is fine, and welcome;
+- have an application ID other than `com.pocketnt.app`: Android cannot install two apps with the same one, nor update one with the other;
+- say that it is a changed version, and what you changed, as the GPL requires.
+
+Please also let *Update* and *Report a problem* lead to your own repository (`Updates.java` and `Report.java`). Building PocketNT for
+yourself or for a pull request needs none of this. If your change would be useful to everybody, such as a translation, we would be glad to have it here.
 
 PocketNT is an independent project, not affiliated with or endorsed by Microsoft or Google. Windows is a trademark of
 Microsoft, Android of Google.

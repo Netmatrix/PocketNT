@@ -190,8 +190,11 @@ final class WindowsImage {
         boolean at(long done, long total, boolean waiting);
     }
 
+    /** For so long without anything new it tries again by itself. */
+    private static final long PATIENCE = 30 * 60_000_000_000L;
+
     /** Downloads what is missing. The file stays pending, which other apps do not see, until it is checked. */
-    Uri download(Context ctx, Progress progress) throws IOException, InterruptedException {
+    Uri download(Context ctx, Flow flow, Progress progress) throws IOException, InterruptedException {
         Uri file = find(ctx, true);
         if (file == null) {
             ContentValues v = new ContentValues();
@@ -206,10 +209,12 @@ final class WindowsImage {
             if (f == null) throw new IOException(FOLDER);
             long at = f.getStatSize(), moved = System.nanoTime();
             if (at > size) at = 0;
-            while (at < size) {
+            for (int fails = 0; at < size; fails++) {
                 if (!progress.at(at, size, false)) throw new InterruptedException();
                 final long before = at;
                 try {
+                    // Away from the Wi-Fi it began with, the mobile network would take over, unasked.
+                    if (!flow.paid && Flow.metered(ctx)) throw new IOException("metered");
                     at = fetch(f, at, progress);
                 } catch (Gone | Full e) {
                     throw e;
@@ -217,13 +222,20 @@ final class WindowsImage {
                     Log.i(Kernel.TAG, "download: " + e);
                     at = Math.min(f.getStatSize(), size);
                 }
-                if (at > before) moved = System.nanoTime();
+                if (at > before) {
+                    moved = System.nanoTime();
+                    fails = 0;
+                }
                 if (at >= size) break;
-                if (System.nanoTime() - moved > 180e9) throw new NoConnection();
-                for (int i = 0; i < 15; i++) {
+                if (System.nanoTime() - moved > PATIENCE) throw new NoConnection();
+                // 3 seconds, then longer, up to 30; at once when there is a connection again, or the user says so.
+                boolean online = Flow.online(ctx);
+                for (int i = 0, n = Math.min(150, 15 << Math.min(fails, 4)); i < n && !flow.now; i++) {
                     if (!progress.at(at, size, true)) throw new InterruptedException();
                     Thread.sleep(200);
+                    if (i % 5 == 4 && online != (online = Flow.online(ctx)) && online) break;
                 }
+                flow.now = false;
             }
             f.getFileDescriptor().sync();
         }

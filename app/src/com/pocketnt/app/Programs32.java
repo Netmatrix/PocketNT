@@ -13,6 +13,7 @@ import android.widget.Toast;
 import java.io.File;
 import java.io.IOException;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 /**
  * What Windows needs for 32-bit programs, for those who installed it with a PocketNT before 0.2.5. It comes from the image
@@ -116,6 +117,10 @@ final class Programs32 {
                 Log.i(Kernel.TAG, "the 32-bit part: stopped");
             } catch (WindowsImage.Gone e) {
                 said = ctx.getString(R.string.error_gone);
+            } catch (WindowsImage.NoConnection e) {
+                said = ctx.getString(R.string.error_connection);
+            } catch (WindowsImage.Damaged e) {
+                said = ctx.getString(R.string.add32_failed, ctx.getString(R.string.program_broken));
             } catch (IOException | RuntimeException e) {
                 Log.i(Kernel.TAG, "the 32-bit part", e);
                 said = ctx.getString(R.string.add32_failed, e.getMessage());
@@ -127,6 +132,17 @@ final class Programs32 {
         }, "pocketnt-32").start();
     }
 
+    private static long told;
+
+    /** It goes on by itself; the user is told now and then why it takes so long. */
+    private static synchronized void weak(Context ctx) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (told != 0 && now - told < 5 * 60_000) return;
+        told = now;
+        int say = Flow.online(ctx) ? R.string.net_silent : R.string.net_none;
+        new Handler(Looper.getMainLooper()).post(() -> Toast.makeText(ctx, say, Toast.LENGTH_LONG).show());
+    }
+
     private static void add(Context ctx, Kernel k, WindowsImage image, Uri here) throws IOException, InterruptedException {
         File made = new File(ctx.getFilesDir(), "x86.new");  // what an earlier try left there is used
         if (!made.isDirectory() && !made.mkdirs()) throw new IOException("mkdir " + made);
@@ -136,11 +152,12 @@ final class Programs32 {
                 unpack(ctx, k, image, f, made);
             }
         } else {
-            try (RemoteImage r = new RemoteImage(ctx, image, () -> !cancelled)) {
+            try (RemoteImage r = new RemoteImage(ctx, image, () -> !cancelled, () -> weak(ctx))) {
                 try {
                     unpack(ctx, k, image, r.file, made);
                 } catch (IOException e) {
                     if (r.gone) throw new WindowsImage.Gone();
+                    if (r.lost) throw new WindowsImage.NoConnection();
                     throw e;
                 }
             }
@@ -156,21 +173,27 @@ final class Programs32 {
 
     private static void unpack(Context ctx, Kernel k, WindowsImage image, ParcelFileDescriptor f, File made) throws IOException, InterruptedException {
         long[] total = {0};
-        boolean[] right = {false};
+        boolean[] right = {false}, other = {false};
         String edition = null;
         for (String line : Unpacker.run(ctx, f, Programs32::wanted, null, "list", "-")) {
             String[] v = line.split("\t", -1);
             if (v.length >= 7 && v[1].equals(WindowsImage.EDITION) && v[6].equals("Client") && v[4].equals("12")) edition = v[0];
         }
         if (edition == null) throw new WindowsImage.Damaged();
-        Unpacker.run(ctx, f, Programs32::wanted, line -> {
+        Consumer<String> each = line -> {
             // The connection is not encrypted. This number stands for all that is unpacked.
-            if (line.startsWith("contents ")) right[0] = line.substring(9).equals(image.x86);
+            if (line.startsWith("contents ")) other[0] = !(right[0] = line.substring(9).equals(image.x86));
             else if (line.startsWith("total ")) total[0] = Long.parseLong(line.substring(6));
             else if (line.startsWith("done ") && total[0] > 0) percent = (int) (Long.parseLong(line.substring(5)) * 100 / total[0]);
             Process p = process;
             if (!right[0] && p != null) p.destroy();
-        }, "add", "-", edition, made.getAbsolutePath(), "x86", k.root().getAbsolutePath());
+        };
+        try {
+            Unpacker.run(ctx, f, Programs32::wanted, each, "add", "-", edition, made.getAbsolutePath(), "x86", k.root().getAbsolutePath());
+        } catch (IOException e) {  // that of a process that was ended says nothing
+            if (other[0]) throw new WindowsImage.Damaged();
+            throw e;
+        }
         if (!right[0]) throw new WindowsImage.Damaged();
     }
 

@@ -119,6 +119,51 @@ static void unaligned_together() {
     printf("unaligned, four threads at once: %lu wrong\n", wrong);
 }
 
+// An access that is unaligned again and again, and then a fault behind it: whoever handles it hears of the right instruction.
+static uint8_t *g_fault;
+static int g_told;
+static LONG CALLBACK fault_told(EXCEPTION_POINTERS *e) {
+    if (!g_fault || e->ExceptionRecord->ExceptionCode != EXCEPTION_ACCESS_VIOLATION) return EXCEPTION_CONTINUE_SEARCH;
+    g_told += e->ExceptionRecord->ExceptionAddress == g_fault && e->ContextRecord->Rip == reinterpret_cast<uint64_t>(g_fault);
+    e->ContextRecord->Rip = reinterpret_cast<uint64_t>(g_fault) + 3;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+static void fault_behind() {
+    auto *code = static_cast<uint8_t *>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+    const uint8_t text[] = {0x48, 0x89, 0x51, 0x05, 0x48, 0x8B, 0x41, 0x05,  // mov [rcx+5], rdx; mov rax, [rcx+5]
+                            0x4D, 0x8B, 0x08, 0xC3};                         // mov r9, [r8]; ret
+    memcpy(code, text, sizeof text);
+    void *h = AddVectoredExceptionHandler(1, fault_told);
+    alignas(16) uint8_t mine[32] = {};
+    uint64_t wrong = 0;
+    auto *run = reinterpret_cast<uint64_t (*)(void *, uint64_t, void *)>(code);
+    for (int round = 0; round < 3; round++) {
+        for (uint64_t k = 1; k < 500; k++) wrong += run(mine + 4, k, mine) != k;
+        g_fault = code + 8;
+        wrong += run(mine + 4, 7, reinterpret_cast<void *>(0x4000)) != 7;
+        g_fault = nullptr;
+    }
+    RemoveVectoredExceptionHandler(h);
+    printf("a fault behind unaligned accesses: %d of 3 at its place, %d wrong\n", g_told, int(wrong));
+}
+
+// Such an access that then writes to code which has run: the program's next steps are the new code's.
+static void code_changed() {
+    auto *code = static_cast<uint8_t *>(VirtualAlloc(nullptr, 8192, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE)), *other = code + 4096;
+    const uint8_t text[] = {0x48, 0x89, 0x11, 0x48, 0x89, 0xD0, 0xC3};  // mov [rcx], rdx; mov rax, rdx; ret
+    memcpy(code, text, sizeof text);
+    auto *store = reinterpret_cast<uint64_t (*)(void *, uint64_t)>(code);
+    alignas(16) uint8_t mine[32];
+    int right = 0;
+    for (int round = 0; round < 20; round++) {
+        for (uint64_t k = 0; k < 100; k++) store(mine + 9, k);
+        // mov eax, round + 1; ret, over 16 bytes' end
+        store(other + 9, 0x9090C300000000B8ull | uint64_t(round + 1) << 8);
+        right += reinterpret_cast<int (*)()>(other + 9)() == round + 1;
+    }
+    printf("code changed by unaligned accesses: %d of 20\n", right);
+}
+
 int main(int count, char **) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     int id[4];
@@ -252,6 +297,8 @@ int main(int count, char **) {
     }
     printf("unaligned: %d\n", right);
     unaligned_together();
+    fault_behind();
+    code_changed();
 
     HANDLE t = CreateThread(nullptr, 0, turns, nullptr, 0, nullptr);
     while (!g_count) Sleep(1);

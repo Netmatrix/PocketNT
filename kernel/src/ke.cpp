@@ -306,7 +306,7 @@ std::shared_ptr<Object> proxy(Cell* c) {
             s->host_path.assign(c->host_path.data(), c->host_path.size());
             if (c->mem) {
                 s->fd = fcntl(kSessionFd, F_DUPFD_CLOEXEC, 200);
-                s->fd_base = c->mem - kSessionBase;
+                s->fd_base = c->mem - g_session_base;
             } else {
                 int file = ::open(s->host_path.c_str(), O_RDWR | O_CLOEXEC);
                 s->use_file(file >= 0 ? file : ::open(s->host_path.c_str(), O_RDONLY | O_CLOEXEC));

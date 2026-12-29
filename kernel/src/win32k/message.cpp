@@ -583,6 +583,8 @@ void touch_does(Window* w, u64 hit, i32 x, i32 y) {
     if (w->top()->cls && str(w->top()->cls->name) == u"Progman") drag = true;
     const u32 shape = cursor_shape(input_state().cursor);
     if (shape >= 32642 && shape <= 32646) drag = true;  // the arrows that size and move
+    // A cross, a pen or a pointer that the program has drawn itself: a brush, a hand that takes the page along, a game's.
+    if (shape == 1 || shape == 32515 || shape == 32631) drag = true;
     Input& in = input_state();
     in.touch_x = x;
     in.touch_y = y;

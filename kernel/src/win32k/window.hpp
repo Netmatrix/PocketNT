@@ -77,6 +77,7 @@ struct Window {
     bool thin = false;         // of a program older than Windows Vista: fixed frames have no padding
     bool server_proc = false;  // messages are handled by the kernel (menus)
     bool nc_active = false;    // the caption shows the window as active
+    bool dark = false;         // the program wants a dark caption
     u8 pressed = 0;            // the caption button that is held down, as a hit test code
     // DwmExtendFrameIntoClientArea: how far the frame shows through the client area where the program
     // left it transparent. Negative: everywhere.
@@ -300,8 +301,12 @@ Window* window_to_paint(u32 tid);
 // Draws the non-client area: frame, caption, menu bar, scroll bars.
 void draw_frame(Window* w);
 Rect& work_area();  // of the screen: what the taskbar leaves
+// What the picture of a maximized window has beside it (0: at the left, 1: at the right), where the work area stays clear of
+// the screen's round corners: the desktop is not to be seen there. Empty for other windows.
+Rect beside_maximized(Window* w, int side);
 Rect button_rect(Window* w, u32 hit);           // a caption button by its hit test code; empty if there is none
 void track_button(Call& c, Window* w, u32 hit);     // follows a press on one until the mouse comes up
+bool fit_screen(Window* w, Rect& r);  // whether r, for a window that can be sized, had to be made to fit
 void redraw_title(Window* w);
 void draw_glass(Painter& p, Window* w);         // the frame as extended into the client area
 std::vector<Rect> glass_region(Window* w);      // where that is, in screen coordinates
@@ -494,6 +499,7 @@ struct Display {
     u32 mode_bits = 32;         // what it hears of the colors: they stay as they are
     i32 own_w = 0, own_h = 0;   // the size without it
     Rect dirty;
+    u64 not_before = 0;  // in now_ms(): a window has a new size, and is about to paint itself for it
     ShmEvent ev;
     u64 background = 0, background_size = 0;  // the desktop's own pixels
     u32 views = 0;   // how many windows are in views of their own

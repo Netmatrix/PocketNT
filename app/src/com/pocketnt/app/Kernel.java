@@ -141,8 +141,10 @@ final class Kernel {
         String[][] ours = {
             {"pntshell.exe", "System32/pntshell.exe"}, {"pntd3d.dll", "System32/pntd3d.dll"}, {"pntaudio.dll", "System32/pntaudio.dll"},
             {"pntd3d64.dll", "System32/pntd3d64.dll"}, {"pntaudio64.dll", "System32/pntaudio64.dll"},
+            {"pntsxs.dll", "System32/pntsxs.dll"}, {"pntsxs64.dll", "System32/pntsxs64.dll"},
             // Where 32-bit programs look for the same names.
             {"pntshell.exe", "SysWOW64/pntshell.exe"}, {"pntd3d32.dll", "SysWOW64/pntd3d.dll"}, {"pntaudio32.dll", "SysWOW64/pntaudio.dll"},
+            {"pntsxs32.dll", "SysWOW64/pntsxs.dll"},
         };
         for (String[] one : ours) {
             String name = one[0];
@@ -271,6 +273,12 @@ final class Kernel {
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         }
+    }
+
+    /** Whether Android ended the last session, or whoever else may. */
+    boolean wasKilled() {
+        Integer code = exit;
+        return code != null && code == 128 + OsConstants.SIGKILL && root().getUsableSpace() >= 100_000_000;
     }
 
     /** Why the last session ended when nobody wanted it to, in words that help. */

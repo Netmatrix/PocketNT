@@ -42,7 +42,7 @@ if(ANDROID)
     -O3 -march=armv8.6-a+fp16+dotprod -mtune=cortex-x4 -flto=thin -fomit-frame-pointer -fno-math-errno -fno-trapping-math
     -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
   target_link_options(pntgpu PRIVATE --target=aarch64-linux-android33 -flto=thin -Wl,-O3,--gc-sections -static-libstdc++)
-  target_link_libraries(pntgpu PRIVATE vulkan mediandk)
+  target_link_libraries(pntgpu PRIVATE vulkan nativewindow mediandk)
   # The standalone Vulkan ICD daemon for Windows Vulkan programs (driver/vulkan).
   add_executable(pntvk ../driver/vulkan/main.cpp ../driver/vulkan/triangle.cpp)
   target_compile_options(pntvk PRIVATE --target=aarch64-linux-android33
