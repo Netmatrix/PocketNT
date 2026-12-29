@@ -8,17 +8,40 @@ namespace {
 constexpr GUID kH264VldNoFgt = {0x1b81be68, 0xa0c7, 0x11d3, {0xb9, 0x84, 0x00, 0xc0, 0x4f, 0x2e, 0x73, 0xc5}};
 // D3D11_DECODER_PROFILE_HEVC_VLD_MAIN: {5b11d51b-2f4c-4452-bcc3-09f2a1160cc0}
 constexpr GUID kHevcVldMain = {0x5b11d51b, 0x2f4c, 0x4452, {0xbc, 0xc3, 0x09, 0xf2, 0xa1, 0x16, 0x0c, 0xc0}};
+// D3D11_DECODER_PROFILE_HEVC_VLD_MAIN10: {107af0e0-ef1a-4d19-aba8-67a163073d13}
+constexpr GUID kHevcVldMain10 = {0x107af0e0, 0xef1a, 0x4d19, {0xab, 0xa8, 0x67, 0xa1, 0x63, 0x07, 0x3d, 0x13}};
+// D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0: {463707f8-a1d0-4585-876d-83aa6d60b89e}
+constexpr GUID kVp9VldProfile0 = {0x463707f8, 0xa1d0, 0x4585, {0x87, 0x6d, 0x83, 0xaa, 0x6d, 0x60, 0xb8, 0x9e}};
+// D3D11_DECODER_PROFILE_VP9_VLD_10BIT_PROFILE2: {a4c749ef-6ecf-48aa-8448-50a7a1165ff7}
+constexpr GUID kVp9VldProfile2 = {0xa4c749ef, 0x6ecf, 0x48aa, {0x84, 0x48, 0x50, 0xa7, 0xa1, 0x16, 0x5f, 0xf7}};
+// D3D11_DECODER_PROFILE_AV1_VLD_PROFILE0: {b8be4ccb-cf53-46ba-8d59-d6b8a6da5d2a}
+constexpr GUID kAv1VldProfile0 = {0xb8be4ccb, 0xcf53, 0x46ba, {0x8d, 0x59, 0xd6, 0xb8, 0xa6, 0xda, 0x5d, 0x2a}};
+// D3D11_DECODER_PROFILE_VP8_VLD: {90b899ea-3a62-4705-88b3-8df04b2744e7}
+constexpr GUID kVp8Vld = {0x90b899ea, 0x3a62, 0x4705, {0x88, 0xb3, 0x8d, 0xf0, 0x4b, 0x27, 0x44, 0xe7}};
 // DXVA_NoEncrypt: {1b81beD0-a0c7-11d3-b984-00c04f2e73c5}
 constexpr GUID kNoEncrypt = {0x1b81bed0, 0xa0c7, 0x11d3, {0xb9, 0x84, 0x00, 0xc0, 0x4f, 0x2e, 0x73, 0xc5}};
 
+constexpr GUID kProfiles[] = {
+    kH264VldNoFgt,
+    kHevcVldMain,
+    kHevcVldMain10,
+    kVp9VldProfile0,
+    kVp9VldProfile2,
+    kAv1VldProfile0,
+    kVp8Vld,
+};
+constexpr UINT kProfileCount = sizeof(kProfiles) / sizeof(kProfiles[0]);
+
 inline u32 profile_id(const GUID* g) {
     if (!g) return 0;
-    if (std::memcmp(g, &kH264VldNoFgt, sizeof(GUID)) == 0) return 1;
-    if (std::memcmp(g, &kHevcVldMain, sizeof(GUID)) == 0) return 2;
+    for (UINT i = 0; i < kProfileCount; ++i) {
+        if (std::memcmp(g, &kProfiles[i], sizeof(GUID)) == 0) return i + 1;
+    }
     return 0;
 }
 
 constexpr u32 kNv12 = 103;
+constexpr u32 kP010 = 104;
 constexpr u32 kBgra8 = 87;
 constexpr u32 kRgba8 = 28;
 
@@ -150,19 +173,20 @@ bool is_supported_vp_format(u32 fmt) {
 }
 
 void WINAPI get_profile_count(Handle, UINT* n) {
-    if (n) *n = 2;
-    say("[video] get_profile_count -> 2");
+    if (n) *n = kProfileCount;
+    say("[video] get_profile_count -> %u", kProfileCount);
 }
 
 HRESULT WINAPI get_profile(Handle, UINT idx, GUID* g) {
-    if (!g || idx >= 2) return E_INVALIDARG;
-    *g = (idx == 0) ? kH264VldNoFgt : kHevcVldMain;
+    if (!g || idx >= kProfileCount) return E_INVALIDARG;
+    *g = kProfiles[idx];
     return S_OK;
 }
 
 void WINAPI check_decoder_format(Handle, const GUID* profile, UINT format, BOOL* yes) {
     u32 pid = profile_id(profile);
-    bool ok = (pid != 0) && (format == kNv12);
+    bool is_10bit = (pid == 3 || pid == 5 || pid == 6);
+    bool ok = (pid != 0) && (format == kNv12 || (is_10bit && format == kP010));
     if (yes) *yes = ok ? TRUE : FALSE;
     say("[video] check_decoder_format pid=%u fmt=%u -> %d", pid, format, ok ? 1 : 0);
 }

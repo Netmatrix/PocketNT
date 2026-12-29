@@ -288,9 +288,19 @@ std::unordered_map<uint32_t, Decoder> g_decoders;
 
 }  // namespace
 
+const char* mime_for_profile(uint32_t profile) {
+    switch (profile) {
+    case 2: case 3: return "video/hevc";
+    case 4: case 5: return "video/x-vnd.on2.vp9";
+    case 6: return "video/av01";
+    case 7: return "video/x-vnd.on2.vp8";
+    default: return "video/avc";
+    }
+}
+
 bool video_create_decoder(uint32_t id, uint32_t profile, uint32_t width, uint32_t height) {
     video_destroy_decoder(id);
-    const char* mime = (profile == 2) ? "video/hevc" : "video/avc";
+    const char* mime = mime_for_profile(profile);
     AMediaCodec* c = AMediaCodec_createDecoderByType(mime);
     if (!c) {
         std::fprintf(stderr, "[video] AMediaCodec_createDecoderByType(%s) failed\n", mime);
@@ -331,8 +341,8 @@ bool video_decode_frame(uint32_t id,
     std::vector<uint8_t> sps, pps;
     const auto* bs = static_cast<const uint8_t*>(bitstream);
     if (!d.configured) {
-        const char* mime = (d.profile == 2) ? "video/hevc" : "video/avc";
-        if (d.profile != 2) {
+        const char* mime = mime_for_profile(d.profile);
+        if (d.profile == 1) {
             PicParamsView pv{};
             if (parse_pic_params(pic_params, pic_size, pv)) build_h264_sps_pps(pv, sps, pps);
         }
