@@ -26,6 +26,7 @@ struct Process : Object {
     u64 pid = 0;
     u64 peb = 0;
     u8 protection = 0;  // PS_PROTECTION
+    std::atomic<u32> error_mode{1};  // ProcessDefaultHardErrorMode; bit 0: NtRaiseHardError tells the user
     u64 image_base = 0;
     std::u16string image_path;  // NT path of the main image
     u64 image_dev = 0, image_ino = 0;  // which file of the host's that is, whatever it is called by now
@@ -33,6 +34,7 @@ struct Process : Object {
     u32 exit_status = st::PENDING;
     // A child process: another host process running its own kernel (see spawn.hpp).
     bool remote = false;
+    bool remote_started = false;
     bool stand_in = false;  // see ke::stand_ins()
     u32 session = 1;
     int host_pid = 0;
@@ -97,9 +99,9 @@ struct Thread : Object {
     u32 bad_pointer = 0;
     std::shared_ptr<Object> token;  // set while it impersonates
     std::shared_ptr<Process> remote;  // the initial thread of a child process
-    bool remote_started = false;
     std::shared_ptr<Semaphore> frame_slot;  // DXGI's, that this thread took last: its next present gives it back
     std::weak_ptr<Semaphore> chain_slot;    // DXGI's for a swap chain that this thread is making (NtCreateCompositionSurfaceHandle)
+    std::weak_ptr<Object> message_ports[2];  // CoreMessaging's (nt/iocp.cpp)
 };
 
 Process& process();
@@ -152,7 +154,9 @@ void terminate_thread(const std::shared_ptr<Thread>& th, u32 status);
 std::shared_ptr<Process> remote_process(u64 handle);
 std::shared_ptr<Thread> remote_thread(const std::shared_ptr<Process>& p, u64 tid);
 std::shared_ptr<Thread> open_thread(u64 pid, u64 tid);  // of any process; pid may be 0. Null if there is none
+bool resume_remote(Process& p);
 void resume_remote(Thread& th);
+void impersonate_as(Thread& th, std::shared_ptr<Object> token);  // null: as itself again
 // Logs a backtrace and the general registers of a trapped context (addr: a fault address to describe, or 0).
 void dump_state(ucontext_t* uc, u64 addr);
 

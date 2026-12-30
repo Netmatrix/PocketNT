@@ -207,6 +207,7 @@ void bury(Window* w) {
         if (q->capture == h) set_capture(*q, 0);
         if (q->track_hwnd == h) q->track_hwnd = 0;
         std::erase_if(q->timers, [&](const Timer& t) { return t.hwnd == h; });
+        std::erase(q->idle, h);
         std::erase_if(q->posted, [&](const Msg& m) { return m.hwnd == h; });
         std::erase_if(q->input, [&](const Msg& m) { return m.hwnd == h; });
     }
@@ -433,7 +434,7 @@ void ensure_surface(Window* t) {
     for (i32 y = 0; y < cy; ++y) {
         i32 keep = t->surf && y < t->surf_h ? std::min(cx, t->surf_w) : 0;
         if (keep) std::memcpy(n + size_t(y) * cx, t->surf + size_t(y) * t->surf_w, size_t(keep) * 4);
-        for (i32 x = keep; x < cx; ++x) n[size_t(y) * cx + x] = 0x00FFFFFF;
+        for (i32 x = keep; x < cx; ++x) n[size_t(y) * cx + x] = t->blank_until == 1 ? 0x00FFFFFF : kUndrawn;
     }
     if (t->surf) shm_free(reinterpret_cast<u64>(t->surf));
     t->surf = n;
@@ -518,6 +519,8 @@ Window* window_from_point(i32 x, i32 y, bool all) {
 
 // NtUserCreateWindowEx(ExStyle, ClassName, ClassVersion, WindowName, Style, x, y, cx, cy, Parent, Menu,
 //                      hInstance, Param, Flags, ...) -> HWND
+static void maximize_hidden(Call& c, Window* w);
+
 NTSYS(NtUserCreateWindowEx) {
     W32Thread& t = w32(c);
     u32 exstyle = c.arg32(0) & 0x7FFFFFFF;  // the high bit: the caller is ANSI
@@ -708,6 +711,9 @@ NTSYS(NtUserCreateWindowEx) {
         if (style & WS_MAXIMIZE) show_window(c, w, 3);
         else if (style & WS_MINIMIZE) show_window(c, w, 2);
         else show_window(c, w, show_cmd);
+    } else if ((style & WS_MAXIMIZE) && w->top_level()) {
+        maximize_hidden(c, w);
+        if (!window(h)) return 0;
     }
     PN_TRACE("[win32k] window %llx '%s' class '%s' at %d,%d %dx%d", (unsigned long long)h,
              narrow(w->title()).c_str(), narrow(str(k->name)).c_str(), w->rect().left, w->rect().top, w->rect().width(),
@@ -715,10 +721,16 @@ NTSYS(NtUserCreateWindowEx) {
     return h;
 }
 
+// A part of w is to be drawn: at once what is composed there, which the program need not paint.
+static void expose(Window* w, const Rect* r = nullptr) {
+    if (w->top()->overlays) damage(r ? *r : w->rect());
+    invalidate(w, r, true, true);
+}
+
 // What w covered in its parent (or on the screen) shows again.
 static void uncover(Window* w, const Rect& r) {
     if (w->parent() == desktop()) damage(shadow_bounds(r));
-    else if (w->parent() && really_visible(w->parent())) invalidate(w->parent(), &r, true, true);
+    else if (w->parent() && really_visible(w->parent())) expose(w->parent(), &r);
 }
 
 // Tells the taskbar about a top-level window.
@@ -934,6 +946,7 @@ void thread_gone(u32 tid) {
 
 bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy, u32 flags) {
     if (!w || w == state().desktop || w->dead) return false;
+    if ((flags & SWP_ASYNCWINDOWPOS) && leave_to_thread(c, w, Sent::Place, flags, hafter, Rect{x, y, x + cx, y + cy})) return true;
     if (w->maximized_bare && (flags & 0x23) == 0x23 && (w->style() & (WS_MAXIMIZE | WS_CAPTION)) == (WS_MAXIMIZE | WS_CAPTION)) {
         // It has got its caption since, as Visual Studio's window does: now it leaves the taskbar free.
         w->maximized_bare = false;
@@ -1016,7 +1029,7 @@ bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy
             damage(w);
             if (sized || frame || !was_visible) invalidate(w, nullptr, true, true);
         } else if (now_visible && (sized || moved || frame || !was_visible || reordered)) {
-            invalidate(w, nullptr, true, true);
+            expose(w);
         }
     }
     // SWP_NOCLIENTSIZE / SWP_NOCLIENTMOVE tell DefWindowProc not to send WM_SIZE / WM_MOVE.
@@ -1079,6 +1092,28 @@ bool fit_screen(Window* w, Rect& r) {
     return true;
 }
 
+// Makes w a maximized window, and says where that is. The program is asked, and can end it.
+static Rect maximized_place(Call& c, Window* w) {
+    MinMaxInfo mm = min_max_info(c, w);
+    if (w->dead) return {};
+    const bool top = w->top_level();
+    w->style() = (w->style() | WS_MAXIMIZE) & ~WS_MINIMIZE;
+    w->maximized_bare = top && (w->style() & WS_CAPTION) != WS_CAPTION && !w->view_w;
+    if (!top && w->parent()) {  // an MDI child fills its parent
+        Rect pc = w->parent()->client();
+        return Rect{-8, -8, pc.width() + 8, pc.height() + 8};
+    }
+    return Rect{mm.max_pos[0], mm.max_pos[1], mm.max_pos[0] + mm.max_size[0], mm.max_pos[1] + mm.max_size[1]};
+}
+
+// A window that is made maximized and hidden has its size at once: who shows it later only says "show".
+static void maximize_hidden(Call& c, Window* w) {
+    w->normal = w->rect();
+    w->have_normal = true;
+    Rect r = maximized_place(c, w);
+    if (!w->dead) set_window_pos(c, w, 0, r.left, r.top, r.width(), r.height(), 0x4 | 0x10 | 0x20 /*NOZORDER, NOACTIVATE, FRAMECHANGED*/);
+}
+
 bool show_window(Call& c, Window* w, u32 cmd) {
     if (!w || w->dead) return false;
     bool was = w->visible();
@@ -1105,7 +1140,7 @@ bool show_window(Call& c, Window* w, u32 cmd) {
         flags |= 0x80 | 0x10;
     } else {
         flags |= 0x40;
-        if (!(st & (WS_MINIMIZE | WS_MAXIMIZE)) && (minimize || maximize)) {
+        if ((!(st & (WS_MINIMIZE | WS_MAXIMIZE)) || !w->have_normal) && (minimize || maximize)) {
             w->normal = r;
             w->have_normal = true;
         }
@@ -1115,15 +1150,8 @@ bool show_window(Call& c, Window* w, u32 cmd) {
             r = minimized_place(w);
             flags = (flags & ~3u) | 0x20 | 0x10;
         } else if (maximize) {
-            MinMaxInfo mm = min_max_info(c, w);
+            r = maximized_place(c, w);
             if (w->dead) return was;
-            w->style() = (st | WS_MAXIMIZE) & ~WS_MINIMIZE;
-            w->maximized_bare = top && (st & WS_CAPTION) != WS_CAPTION && !w->view_w;
-            r = Rect{mm.max_pos[0], mm.max_pos[1], mm.max_pos[0] + mm.max_size[0], mm.max_pos[1] + mm.max_size[1]};
-            if (!top && w->parent()) {  // an MDI child fills its parent
-                Rect pc = w->parent()->client();
-                r = Rect{-8, -8, pc.width() + 8, pc.height() + 8};
-            }
             flags = (flags & ~3u) | 0x20;
         } else if (normal && (st & (WS_MINIMIZE | WS_MAXIMIZE))) {
             w->style() &= ~(WS_MINIMIZE | WS_MAXIMIZE);
@@ -1140,7 +1168,7 @@ bool show_window(Call& c, Window* w, u32 cmd) {
     if (cmd != 0 && w->tell_size) {
         w->tell_size = false;
         Rect cr = w->client();
-        send_message(c, w, 0x05, minimize ? 1 : maximize ? 2 : 0, u64(u32(cr.width() & 0xFFFF) | (u32(cr.height()) << 16)));
+        send_message(c, w, 0x05, minimize ? 1 : w->style() & WS_MAXIMIZE ? 2 : 0, u64(u32(cr.width() & 0xFFFF) | (u32(cr.height()) << 16)));
         if (!w->dead) send_message(c, w, 0x03, 0, u64(u32(cr.left & 0xFFFF) | (u32(cr.top & 0xFFFF) << 16)));
         if (w->dead) return was;
     }
@@ -1151,6 +1179,10 @@ bool show_window(Call& c, Window* w, u32 cmd) {
         activate(&c, w);
     }
     return was;
+}
+
+void show_window_async(Call& c, Window* w, u32 cmd) {
+    if (!leave_to_thread(c, w, Sent::Show, cmd)) show_window(c, w, cmd);
 }
 
 // NtUserSetDialogPointer(hwnd, DLG*): a window became a dialog. user32 finds its own data
@@ -1178,7 +1210,7 @@ NTSYS(NtUserShowWindow) {
 NTSYS(NtUserShowWindowAsync) {
     Window* w = window(c.arg(0));
     if (!w) return 0;
-    show_window(c, w, c.arg32(1));
+    show_window_async(c, w, c.arg32(1));
     return 1;  // it was begun; not, as for NtUserShowWindow, whether it was seen before
 }
 
@@ -1377,7 +1409,7 @@ NTSYS(NtUserSetParent) {
     Rect nr = from_parent(w, r);
     offset_window(w, nr.left - w->rect().left, nr.top - w->rect().top);
     if (w->over || w->overlays) w->top()->overlays = true;
-    if (really_visible(w)) invalidate(w, nullptr, true, true);
+    if (really_visible(w)) expose(w);
     return old ? old->hwnd : 0;
 }
 

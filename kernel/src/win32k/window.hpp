@@ -63,6 +63,9 @@ constexpr u32 WS_EX_DLGMODALFRAME = 0x1, WS_EX_TRANSPARENT = 0x20, WS_EX_TOPMOST
 
 // All rectangles are in screen coordinates. A top-level window has a surface of its size
 // that it and its children draw on; the session host puts the surfaces on the screen.
+// What a new surface is filled with: white to the eye, and no colour that programs use.
+constexpr u32 kUndrawn = 0x00FFFEFF;
+
 struct Window {
     u64 hwnd = 0, pwnd = 0;
     WndClass* cls = nullptr;
@@ -103,6 +106,7 @@ struct Window {
     // The surface.
     u32* surf = nullptr;
     i32 surf_w = 0, surf_h = 0;
+    u64 blank_until = 0;       // milliseconds; until then it waits for the program's first picture (host.cpp), 1: that has come
     // What DirectComposition puts over the client area, colours multiplied by alpha (dcomp.cpp).
     u32* over = nullptr;
     i32 over_w = 0, over_h = 0;
@@ -169,9 +173,12 @@ Window* message_root();  // the parent of message-only windows
 // Whether the window and all its ancestors are visible.
 bool really_visible(Window* w);
 void destroy_window(Call& c, Window* w);
-// Moves or sizes a window: SetWindowPos with SWP_* flags. Returns false if it failed.
+// Moves or sizes a window: SetWindowPos with SWP_* flags. Returns false if it failed. With SWP_ASYNCWINDOWPOS a window of another
+// thread is left to that one. Windows does it itself where the input of the two is attached, which nobody notes here (AttachThreadInput).
+constexpr u32 SWP_ASYNCWINDOWPOS = 0x4000;
 bool set_window_pos(Call& c, Window* w, u64 after, i32 x, i32 y, i32 cx, i32 cy, u32 flags);
 bool show_window(Call& c, Window* w, u32 cmd);
+void show_window_async(Call& c, Window* w, u32 cmd);  // a window of another thread is left to that one
 // A window of the menu class at r (screen coordinates), shown, which the kernel draws.
 Window* popup_window(Call& c, Window* owner);  // a menu's, hidden
 void show_popup(Window* w, const Rect& r);
@@ -206,6 +213,7 @@ struct Msg {
     u32 time = 0;
     i32 x = 0, y = 0;
     bool raw = false;  // a mouse event whose window part (hit test) is still to be asked
+    bool still = false;  // the mouse has not moved, the windows have (look_under_mouse)
 };
 
 struct Timer {
@@ -218,11 +226,12 @@ struct Timer {
 // A message sent to a window of another thread, or something that thread is to do.
 struct Sent {
     // Callback asks for a Reply, which calls the sender's function with the result.
-    enum Kind : u8 { Send, Notify, Callback, Reply, Activate, Deactivate, Fit } kind = Send;
+    enum Kind : u8 { Send, Notify, Callback, Reply, Activate, Deactivate, Fit, Show, Place } kind = Send;
     u64 hwnd = 0;
     u32 msg = 0;
     u64 wp = 0, lp = 0, result = 0;
     u64 callback = 0, data = 0;
+    Rect at;  // Place: where to; msg has the flags, wp the window before it. Show has its command in msg
     u64 text = 0;  // what lp points to, where nobody waits: it goes with the message
     u32 from = 0;  // sender's thread
     bool done = false, orphan = false, replied = false;
@@ -247,6 +256,7 @@ struct Queue {
     sdeque<LlKey> ll_keys;  // low-level keyboard hook events (WH_KEYBOARD_LL) for this thread
     svector<Sent*> handling;  // taken off sent, being answered
     svector<Timer> timers;
+    svector<u64> idle;  // windows that want to hear when nothing else is left here
     bool quit = false;
     char16_t accent = 0;  // a dead key that waits for its letter
     char16_t packet = 0;  // what the last VK_PACKET stands for
@@ -277,11 +287,14 @@ u64 send_message(Call& c, Window* w, u32 msg, u64 wp, u64 lp, u32 timeout_ms = 0
                  bool unless_hung = false);
 bool hung(const Queue& q);
 void send_notify(Window* w, u32 msg, u64 wp, u64 lp);  // does not wait
+// Leaves it to the window's thread to show or place it, once that looks at its messages: who asks does not wait for a program that hangs.
+// False, and nothing done, for a window of the caller's own thread.
+bool leave_to_thread(Call& c, Window* w, Sent::Kind kind, u32 what, u64 after = 0, const Rect& at = {});
 void send_callback(Call& c, Window* w, u32 msg, u64 wp, u64 lp, u64 callback, u64 data);  // SendMessageCallback
 void post_message(Window* w, u32 msg, u64 wp, u64 lp);
 void post_thread_message(u32 tid, u32 msg, u64 wp, u64 lp);
-// Answers the messages other threads sent to this one.
-void receive_sent(Call& c, Queue& q);
+// Answers the messages other threads sent to this one; true if there was one of a program's.
+bool receive_sent(Call& c, Queue& q);
 // Takes the next message (as PeekMessage does); with wait, only returns with one.
 bool next_message(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m);
 // Timers that ran out before `after` do not end the wait.
@@ -405,6 +418,7 @@ MinMaxInfo min_max_info(Call& c, Window* w);
 // Follows the menu bar of w from a click at a screen point, or from the keyboard (key 0 or a
 // letter).
 void track_menu_bar(Call& c, Window* w, bool mouse, i32 x, i32 y, u32 key);
+void cancel_menu(Call& c, Window* owner);  // ends the menu that this window has open
 u64 track_popup(Call& c, u64 hmenu, u32 flags, i32 x, i32 y, Window* owner, const Rect* exclude);
 u64 system_menu(Call& c, Window* w);
 
@@ -423,6 +437,7 @@ struct Input {
     i32 click_x = 0, click_y = 0;
     u64 cursor = 0;
     u64 over = 0;        // the window the pointer was last on
+    u64 under = 0, layout = 0;  // the topmost one there, and layout_generation, when look_under_mouse last looked
     bool alt_alone = false;  // Alt went down and nothing else since
     bool win_alone = false;  // the same for the Windows key
     u8 eaten = 0;            // a hot key that is still down
@@ -455,9 +470,13 @@ u64 mouse_keys();  // MK_* of the buttons and modifiers
 bool raw_move(i32 dx, i32 dy);
 bool raw_button(u32 flags, u32 data);  // RI_MOUSE_*
 bool raw_key(u8 vk, u32 scan, bool down);
+void raw_pad(int i, u32 seq);  // a game controller has another state (nt/pad.cpp)
+void raw_pad_came(int i, bool there);
 void raw_gone(u32 tid);
 // One line of input from outside (host.cpp): see the format there.
 void input_line(const std::string& line);
+void check_leave(i32 x, i32 y, Window* now);  // the pointer is on `now`: tells the window it was on, if that asked
+void look_under_mouse();
 
 // ---- window events (events.cpp) -----------------------------------------------------------
 
@@ -531,6 +550,7 @@ struct Display {
     std::atomic<u32> reading{0};  // a program looks at the screen's pixels
     std::atomic<u32> event_log{0};  // the event log service: 1 when a program wants it, 2 when it was started
     std::atomic<u32> workstation{0};  // the same for the one that knows the names of the computer and its workgroup
+    std::atomic<u32> scheduler{0};    // the same for the Task Scheduler; 3 when that is done
     std::atomic<u32> services{0};  // Windows' services: 1 when a program wants them, 2 lsass runs, 3 all started
     std::atomic<u32> accounts{0};  // nt/accounts.cpp: kAccounts...
     std::atomic<u32> theme{0};     // the visual style: 1 wanted, 2 being loaded, 3 done
@@ -600,5 +620,6 @@ void fit_window(Call& c, Window* w);
 std::vector<u32> gui_processes();
 
 u32 process_dpi_context();  // misc.cpp
+void user32_loaded();
 
 }  // namespace pn::win32k

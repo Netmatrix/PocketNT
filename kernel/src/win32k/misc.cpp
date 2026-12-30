@@ -557,6 +557,7 @@ NTSYS(NtUserSetWindowPlacement) {
     if (!w || !p) return 0;
     Rect r = from_work_area(w, *gp<Rect>(p + 0x1c), 1);
     u32 cmd = *gp<u32>(p + 8);
+    const bool later = *gp<u32>(p + 4) & 4;  // WPF_ASYNCWINDOWPLACEMENT
     if (!w->child()) {  // somewhere it can be seen
         i32 dx = std::max(std::min(r.left, screen_w() - 60), 60 - r.width()) - r.left;
         i32 dy = std::max(std::min(r.top, screen_h() - 30), 0) - r.top;
@@ -565,8 +566,8 @@ NTSYS(NtUserSetWindowPlacement) {
     w->normal = r;
     w->have_normal = true;
     if (!(w->style() & (WS_MINIMIZE | WS_MAXIMIZE)))
-        set_window_pos(c, w, 0, r.left, r.top, r.width(), r.height(), 0x14);
-    if (!w->dead) show_window(c, w, cmd);
+        set_window_pos(c, w, 0, r.left, r.top, r.width(), r.height(), 0x14 | (later ? SWP_ASYNCWINDOWPOS : 0));
+    if (!w->dead) later ? show_window_async(c, w, cmd) : void(show_window(c, w, cmd));
     return 1;
 }
 
@@ -889,6 +890,7 @@ NTSYS(NtUserIsChildWindowDpiMessageEnabled) { return 0; }
 // and nearly all scale by the size of the font.
 static u32 g_dpi_context = 0;
 static bool g_dpi_set = false;
+static bool g_dpi_known = false;  // to user32, that the process is aware
 static u32 aware_context(u32 v) {
     const u32 dpi = system_dpi();
     if (dpi != 96 && (v & 0xF) == 0) v |= 1;
@@ -899,7 +901,23 @@ NTSYS(NtUserGetProcessDpiAwarenessContext) { return process_dpi_context(); }
 
 // What a thread starts with (CLIENTINFO). user32 lets a program say once what it is, with its manifest or a call, and has
 // a program that never does for unaware. So those are aware by their threads, and may still say something else.
-u32 thread_dpi_context() { return g_config.dpi != 96 && (g_dpi_context & 0xF) == 0 ? (0x11 | g_config.dpi << 8) : 0; }
+u32 thread_dpi_context() {
+    const u32 v = process_dpi_context();
+    return g_dpi_known || (v & 0xF) == 0 ? 0 : v;
+}
+static void tell_threads(u32 before) {
+    const u32 now = thread_dpi_context();
+    if (now == before) return;
+    for (auto& t : live_threads())
+        if (u32* at = gp<u32>(t->teb + ci::Teb + ci::dpiContext); t->teb && *at == before) *at = now;
+}
+// A program may free user32 and load it again, as Steam's web helper does. What it said before still holds and it cannot say it
+// again, but the new user32 has it for unaware.
+void user32_loaded() {
+    const u32 before = thread_dpi_context();
+    g_dpi_known = false;
+    tell_threads(before);
+}
 
 // NtUserSetProcessDpiAwarenessContext(context, flags): once per process
 NTSYS(NtUserSetProcessDpiAwarenessContext) {
@@ -910,12 +928,14 @@ NTSYS(NtUserSetProcessDpiAwarenessContext) {
     const u32 before = thread_dpi_context();
     g_dpi_context = c.arg32(0);
     g_dpi_set = true;
-    if (before && !thread_dpi_context())
-        for (auto& t : live_threads())
-            if (u32* now = gp<u32>(t->teb + ci::Teb + ci::dpiContext); t->teb && *now == before) *now = 0;  // the process's
+    g_dpi_known = (g_dpi_context & 0xF) != 0;
+    tell_threads(before);
     return 1;
 }
 
+// There is one screen, so what a window has around it never changes its scale. Qt 5 warns if this fails, and
+// a program that shows warnings in a dialog does so in the middle of making its window.
+NTSYS(NtUserEnableNonClientDpiScaling) { return window(c.arg(0)) != nullptr; }
 NTSYS(NtUserIsNonClientDpiScalingEnabled) { return 0; }
 NTSYS(NtUserGetActiveProcessesDpis) {  // (count of what follows, *u32): one
     return 0;

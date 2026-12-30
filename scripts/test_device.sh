@@ -46,9 +46,9 @@ adb shell "TZ=UTC touch -t 202601150000 $PNT_DIR/rootfs/t/_helper.cmd"
 # Programs in tests/guest/src are built with zig, which has the Windows headers and libraries.
 if command -v zig >/dev/null; then
     [ "${NO_BUILD:-0}" = 1 ] || ./scripts/build_driver.sh >/dev/null
-    [ -f build/guest/pntd3d.dll ] && adb push -q build/guest/pnt{d3d,audio,vk,sxs}{,64}.dll "$PNT_DIR/rootfs/Windows/System32/"
+    [ -f build/guest/pntd3d.dll ] && adb push -q build/guest/pnt{d3d,audio,vk,gl,sxs,ui}{,64}.dll "$PNT_DIR/rootfs/Windows/System32/"
     if [ -n "${X86:-}" ]; then
-        for d in d3d audio vk sxs; do adb push -q build/guest/pnt${d}32.dll "$PNT_DIR/rootfs/Windows/SysWOW64/pnt$d.dll"; done
+        for d in d3d audio vk gl sxs ui; do adb push -q build/guest/pnt${d}32.dll "$PNT_DIR/rootfs/Windows/SysWOW64/pnt$d.dll"; done
     fi
     cpu=aarch64 dir=build/guest
     [ -n "${X64:-}" ] && cpu=x86_64 dir=build/guest/x64
@@ -66,14 +66,20 @@ if command -v zig >/dev/null; then
     guest hardware -ldxgi -ladvapi32 -lntdll
     [ -n "${X86:-}" ] || guest atomics
     guest changes
+    guest keyrights -ladvapi32 -lntdll
     guest starting
+    guest errormode -lntdll
+    guest suspend -luser32
     guest keys -luser32
     guest layouts -luser32
     guest pictures -luser32 -lgdi32
     guest pressed -luser32
     guest dragged -luser32
+    guest resting -luser32
+    guest guards
     guest layered -lgdi32 -luser32
     guest messages -luser32
+    guest msgwait -luser32
     guest threads -lgdi32 -luser32
     guest known -luser32 tests/guest/src/known.rc
     guest sharing
@@ -85,13 +91,17 @@ if command -v zig >/dev/null; then
     guest icons -luser32 -lgdi32
     guest maximize -luser32
     guest mirrored -luser32 -lgdi32
+    guest points -luser32 -lgdi32
     guest links -luser32
+    guest sparse
     guest terminal -Wl,--subsystem,windows
     guest openmsi -lshell32
     guest closing -luser32
+    guest menubox -luser32
     guest framecaption -luser32 -lgdi32
     guest look -lgdi32 -luser32
     guest dpi -lgdi32 -luser32
+    guest dpiagain tests/guest/src/dpiagain.rc
     guest winhooks -luser32
     guest focus -luser32
     guest ownclass -luser32
@@ -99,18 +109,24 @@ if command -v zig >/dev/null; then
     guest apphive -ladvapi32
     guest pipenames
     guest pipewhole
+    guest handedpipe -municode
     guest codedata
     guest dibs -luser32 -lgdi32
     guest gpu -ld3d11 -ld3dcompiler_47 -ldxguid
     guest profile -luserenv -ladvapi32
     guest answers -lws2_32 -luser32 -lgdi32 -lpdh -lntdll
     guest servicedeps -ladvapi32 -lntdll
+    guest servicelife -ladvapi32 -municode
     guest serviceclamp -ladvapi32
     guest clients -lole32 -luser32 -luuid
+    guest clientgone -lrpcrt4 -lntdll
     guest direct3d -ld3d12 -ld3d9 -ldxgi -ld3dcompiler_47 -luser32 -lgdi32
     guest vk_smoke
     guest vk_triangle
     guest vk_objects
+    guest gl_draw -lopengl32 -lgdi32 -luser32
+    guest gl_old -lopengl32 -lgdi32 -luser32
+    guest gl_new -lopengl32 -lgdi32 -luser32
     guest vk_draw
     guest workgroup -lnetapi32
     guest clock -lapi-ms-win-core-realtime-l1-1-1
@@ -120,8 +136,10 @@ if command -v zig >/dev/null; then
     guest textscale -luser32 -lgdi32
     guest placement -luser32
     guest taskbar -luser32
+    guest hung -luser32 -lshell32
     guest awake -lpowrprof
     guest fibers
+    guest stackroom -lntdll
     guest addresses
     guest connections -lws2_32 -lmswsock -liphlpapi -lsetupapi -lcfgmgr32
     guest opening -lshlwapi -luser32 -ladvapi32
@@ -131,6 +149,8 @@ if command -v zig >/dev/null; then
     guest disk
     guest volume
     guest usage
+    guest style -ladvapi32 -lntdll -luxtheme
+    guest protect -lcrypt32
     guest limited -ladvapi32
     guest poweroff -lntdll  # ends the tests that start the desktop
     guest owners -ladvapi32
@@ -141,12 +161,15 @@ if command -v zig >/dev/null; then
     guest counters -lpdh -luser32
     guest scaling -ld3d11 -ldxgi -ldxguid -luser32 -lgdi32
     guest disc
+    guest masks
     guest scrolldc -lgdi32 -luser32
     guest rawinput -luser32
+    guest gamepad -lsetupapi -lcfgmgr32 -lhid -ldinput8 -ldxguid -lxinput1_4 -luser32
     guest waitable -ld3d11 -ldxgi -ldxguid -luser32
     guest textures -ld3d11 -ldxgi -ldxguid
     guest sound -lole32 -lwinmm -luser32 -lmf -lmfplat -lmfuuid -ldsound -ldxguid -luuid
     cpu=x86_64 dir=build/guest/x64 guest x64 -luser32 -fexceptions  # always for x64
+    cpu=x86_64 dir=build/guest/x64 guest splitlock  # always for x64
     for v in a:1:0x300000 b:2:64; do  # its two libraries
         IFS=: read -r l value room <<<"$v"
         zig cc -target x86_64-windows-gnu -O1 -s -w -shared -DVALUE=$value -DROOM=$room -o build/guest/x64/x64$l.dll tests/guest/src/x64dll.c
@@ -167,11 +190,12 @@ for n in "${names[@]}"; do
         [ -n "${OLD_CPU:-}" ] && env+=" POCKETNT_OLD_CPU=1"
         [ -n "${UNTRAPPED:-}" ] && env+=" POCKETNT_UNTRAPPED=1"
         [ "$n" = dpi ] && env+=" POCKETNT_DPI=192 POCKETNT_SCREEN_SIZE=2560x1600"
+        [ "$n" = gamepad ] && env+=" POCKETNT_INPUT=$PNT_DIR/rootfs/t/pad.in" && adb shell ": > $PNT_DIR/rootfs/t/pad.in" </dev/null
         # In a time zone of its own, so that the time test does not depend on the phone's.
         # What the kernel logs of DLLs that something looked for in vain comes and goes, with the number of its process.
         # Output goes through a pipe, so it is in the ANSI code page; the tests print ASCII.
         adb shell "cd $PNT_DIR && TZ=Asia/Kolkata $env timeout 120 ./pocketnt --root rootfs cmd.exe /c C:\\\\t\\\\$n.cmd 2>&1; echo \"[exit \$?]\"" |
-            tr -d '\r' | LC_ALL=C sed '/^<[0-9]*> \[hard error\]/d' >"$tmp/$n.out"
+            tr -d '\r' | LC_ALL=C sed -e '/^<[0-9]*> \[hard error\]/d' -e '/^\[gpu\] a transfer of a depth/d' >"$tmp/$n.out"
         if [ $update = 1 ]; then
             cp "$tmp/$n.out" "tests/guest/$n.expected"
             echo "recorded $n"

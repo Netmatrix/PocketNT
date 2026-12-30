@@ -56,7 +56,12 @@ void update_matrix(Dc& d) {
     fx[1] = static_cast<i32>(std::lround(m[5]));
     // scale only, unity, to fixed point; no translation
     *gp<u32>(d.user + dca::mxWorldToDevice + 0x20) = (d.mirrored() ? 0x9 : 0xB) | (fx[0] || fx[1] ? 0 : 0x40);
-    *gp<u32>(d.user + dca::flXform) &= ~0xE000u;
+    // Back from the device: gdi32 leaves points as they are if the matrix for that says so, and asks NtGdiTransformPoints
+    // if there is none. It does not notice one that was never filled in: everything would be at 0, 0.
+    const bool same = !d.mirrored() && !fx[0] && !fx[1];
+    *gp<u32>(d.user + dca::mxDeviceToWorld + 0x20) = same ? 0x4B : 0;
+    u32& flags = *gp<u32>(d.user + dca::flXform);
+    flags = (flags & ~0xE010u) | (same ? 0 : 0x10);
 }
 
 void set_layout(Dc& d, u32 layout) {
@@ -344,7 +349,7 @@ NTSYS(NtGdiModifyWorldTransform) {
         return 0;
     }
     if (std::fabs(d->world[0] - 1) + std::fabs(d->world[3] - 1) + std::fabs(d->world[1]) + std::fabs(d->world[2]) > 0.001f)
-        PN_INFO("[win32k] world transform %g %g %g %g: only the translation is applied, and the scale to text", d->world[0], d->world[1], d->world[2], d->world[3]);
+        PN_INFO("[win32k] world transform %g %g %g %g: applied to text, else only the translation", d->world[0], d->world[1], d->world[2], d->world[3]);
     update_matrix(*d);
     return 1;
 }

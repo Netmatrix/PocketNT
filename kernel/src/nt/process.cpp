@@ -165,9 +165,14 @@ static NTSTATUS query_remote_process(Process& p, u32 cls, u64 buf, u32 len, u32*
         case 0x3C: return put_ustring_info(buf, len, ret, p.command_line);  // ProcessCommandLineInformation
         case 0x1A: return put_fixed<u64>(buf, len, ret, runs_x86(p.image) && p.peb ? p.peb + kWowPeb : 0);  // ProcessWow64Information
         case 0x12: return put_fixed<u16>(buf, len, ret, u16(priority_class(p.host_pid) << 8));
+        case 0x15: return put_fixed<u64>(buf, len, ret, affinity_mask());  // ProcessAffinityMask
+        case 0x16: return put_fixed<u32>(buf, len, ret, 0);                // ProcessPriorityBoost (enabled)
         case 0x18: return put_fixed<u32>(buf, len, ret, p.session);  // ProcessSessionInformation
         case 0x14: return put_fixed<u32>(buf, len, ret, 32);
         case 0x1D: return put_fixed<u32>(buf, len, ret, 0);  // ProcessBreakOnTermination
+        case 0x21: return put_fixed<u32>(buf, len, ret, 2);  // ProcessIoPriority: normal
+        case 0x27: return put_fixed<u32>(buf, len, ret, 5);  // ProcessPagePriority: normal
+        case 0x5C: return put_fixed<u32>(buf, len, ret, 0);  // ProcessUptimeInformation-ish (matches self)
         case 0x3D: return put_fixed<u8>(buf, len, ret, p.cell ? p.cell->protection : 0);
         case 0x34: {
             if (len < 8) return st::INFO_LENGTH_MISMATCH;
@@ -275,7 +280,7 @@ NTSYS(NtQueryInformationProcess) {
             }
             return put_fixed(buf, len, ret, dm);
         }
-        case 0x0C: return put_fixed<u32>(buf, len, ret, 0);         // ProcessDefaultHardErrorMode
+        case 0x0C: return put_fixed<u32>(buf, len, ret, process().error_mode);  // ProcessDefaultHardErrorMode
         case 0x14: return put_fixed<u32>(buf, len, ret, static_cast<u32>(handles().count()));  // ProcessHandleCount
         case 0x33: {  // ProcessHandleInformation
             auto all = handles().snapshot();
@@ -310,6 +315,7 @@ NTSYS(NtQueryInformationProcess) {
         case 0x1A: return put_fixed<u64>(buf, len, ret, g_wow ? p.peb + kWowPeb : 0);  // ProcessWow64Information
         case 0x1B: return put_ustring_info(buf, len, ret, device_path(p.image_path));  // ProcessImageFileName
         case 0x1D: return put_fixed<u32>(buf, len, ret, 0);         // ProcessBreakOnTermination
+        case 0x21: return put_fixed<u32>(buf, len, ret, 2);         // ProcessIoPriority: normal
         case 0x22: return put_fixed<u32>(buf, len, ret, 0x0A);      // ProcessExecuteFlags: NX enabled, permanent
         case 0x24: return put_fixed<u32>(buf, len, ret, static_cast<u32>(p.pid * 0x9E3779B1u));  // ProcessCookie
         case 0x25: {  // ProcessImageInformation
@@ -319,6 +325,7 @@ NTSYS(NtQueryInformationProcess) {
             info.TransferAddress = p.image_base + sec->img.entry_rva;
             return put_fixed(buf, len, ret, info);
         }
+        case 0x27: return put_fixed<u32>(buf, len, ret, 5);         // ProcessPagePriority: normal
         case 0x2B: {  // ProcessImageFileNameWin32
             std::u16string dos = p.image_path.rfind(u"\\??\\", 0) == 0 ? p.image_path.substr(4) : p.image_path;
             return put_ustring_info(buf, len, ret, dos);
@@ -392,8 +399,24 @@ static NTSTATUS replace_tls(u64 buf, u32 len) {
     return st::SUCCESS;
 }
 
+// ProcessThreadStackAllocation {ReserveSize, ZeroBits, StackBase}, in its longer form behind {PreferredNode, Reserved[3]}: room for a
+// stack, which the caller makes usable itself. StackBase is what it gets.
+static NTSTATUS reserve_stack(u64 buf, u32 len) {
+    if (len != 0x18 && len != 0x28) return st::INFO_LENGTH_MISMATCH;
+    const u64 info = buf + len - 0x18;
+    u64 base = 0, size = *gp<u64>(info);
+    AddressSpace::Placement where;
+    where.zero_bits = *gp<u64>(info + 8);
+    if (g_wow) where.highest = highest_x86_address(process().image);  // wow64.dll cuts what it hands on to 32 bits
+    const NTSTATUS s = AddressSpace::get().allocate(base, size, MEM_RESERVE, PAGE_READWRITE, where);
+    PN_TRACE("    stack %llx, %llx bytes", static_cast<unsigned long long>(base), static_cast<unsigned long long>(size));
+    if (nt_success(s)) *gp<u64>(info + 16) = base;
+    return s;
+}
+
 NTSYS(NtSetInformationProcess) {
     if (c.arg32(1) == 0x23 && is_self_process(c.arg(0))) return replace_tls(c.arg(2), c.arg32(3));
+    if (c.arg32(1) == 0x29 && is_self_process(c.arg(0))) return reserve_stack(c.arg(2), c.arg32(3));
     // ProcessPriorityClass {Foreground u8, PriorityClass u8} and ProcessPriorityClassEx {valid u16: 2 the class,
     // PriorityClass u8, Foreground u8}
     if (const bool ex = c.arg32(1) == 0x6C; (ex && c.arg32(3) >= 4) || (c.arg32(1) == 0x12 && c.arg32(3) >= 2)) {
@@ -403,9 +426,13 @@ NTSYS(NtSetInformationProcess) {
         set_priority_class(rp ? rp->host_pid : getpid(), gp<u8>(c.arg(2))[ex ? 2 : 1]);
         return st::SUCCESS;
     }
+    if (c.arg32(1) == 0x0C) {  // ProcessDefaultHardErrorMode
+        if (c.arg32(3) < 4) return st::INFO_LENGTH_MISMATCH;
+        if (is_self_process(c.arg(0))) process().error_mode = *gp<u32>(c.arg(2));
+        return st::SUCCESS;
+    }
     // Routine classes accepted without log spam so .NET/Electron startups do not flood POCKETNT_LOG_LIMIT.
     switch (c.arg32(1)) {
-        case 0x0C:  // ProcessDefaultHardErrorMode
         case 0x31:  // ProcessConsoleHostProcess
         case 0x70:  // ProcessPowerThrottlingState / ActivityThrottleState
             PN_TRACE("[process] NtSetInformationProcess class 0x%x accepted", c.arg32(1));
@@ -466,6 +493,7 @@ NTSYS(NtQueryInformationThread) {
         }
         case 9: return put_fixed<u64>(buf, len, ret, th->start);  // ThreadQuerySetWin32StartAddress
         case 0xC: return put_fixed<u32>(buf, len, ret, live_thread_count() <= 1);  // ThreadAmILastThread
+        case 0xE: return put_fixed<u32>(buf, len, ret, 0);   // ThreadPriorityBoost: 1 without it
         case 0x10: return put_fixed<u32>(buf, len, ret, 0);  // ThreadIsIoPending
         case 0x11: return put_fixed<u8>(buf, len, ret, th->hidden);  // ThreadHideFromDebugger
         case 0x12: return put_fixed<u32>(buf, len, ret, 0);  // ThreadBreakOnTermination
@@ -516,6 +544,15 @@ NTSYS(NtQueryInformationThread) {
     return st::INVALID_INFO_CLASS;
 }
 
+void impersonate_as(Thread& th, std::shared_ptr<Object> token) {
+    // Some look at TEB.IsImpersonating instead of asking for the token.
+    if (th.teb && AddressSpace::get().readable(th.teb, 0x17A0)) {
+        *gp<u32>(th.teb + 0x179C) = token != nullptr;
+        if (g_wow) *gp<u32>(th.teb + kWowTeb + 0xF9C) = token != nullptr;
+    }
+    th.token = std::move(token);
+}
+
 NTSYS(NtSetInformationThread) {
     NTSTATUS s;
     auto th = thread_of(c, c.arg(0), s);
@@ -525,7 +562,7 @@ NTSYS(NtSetInformationThread) {
     if (c.arg32(1) == 5) {  // ThreadImpersonationToken
         auto t = *gp<u64>(c.arg(2)) ? handles().get(*gp<u64>(c.arg(2))) : nullptr;
         if (t && t->type != ObjType::Token) return st::OBJECT_TYPE_MISMATCH;
-        th->token = t;
+        impersonate_as(*th, t);
     }
     if (c.arg32(1) == 10) {  // ThreadZeroTlsCell: a slot is given to somebody new, who expects 0 in every thread
         u32 i = *gp<u32>(c.arg(2));
@@ -763,14 +800,44 @@ NTSYS(NtResumeThread) {
     auto th = thread_of(c, c.arg(0), s);
     if (!th) return s;
     if (th->remote) {
-        if (c.arg(1)) *gp<u32>(c.arg(1)) = th->remote_started ? 0 : 1;
-        resume_remote(*th);
+        const bool woke = resume_remote(*th->remote);
+        if (c.arg(1)) *gp<u32>(c.arg(1)) = woke ? 1 : 0;
         return st::SUCCESS;
     }
     u32 previous = 0;
     s = resume_thread(*th, previous);
     if (c.arg(1)) *gp<u32>(c.arg(1)) = previous;
     return s;
+}
+
+NTSYS(NtResumeProcess) {
+    if (is_self_process(c.arg(0))) {
+        for (auto& th : live_threads()) {
+            u32 previous = 0;
+            resume_thread(*th, previous);
+        }
+        return st::SUCCESS;
+    }
+    NTSTATUS s;
+    auto p = ref_as<Process>(c.arg(0), ObjType::Process, s);
+    if (!p) return s;
+    if (p->remote) resume_remote(*p);
+    return st::SUCCESS;
+}
+
+NTSYS(NtSuspendProcess) {
+    if (is_self_process(c.arg(0))) {
+        for (auto& th : live_threads()) {
+            if (th.get() == c.th) continue;
+            u32 previous = 0;
+            suspend_thread(*th, previous);
+        }
+        return st::SUCCESS;
+    }
+    NTSTATUS s;
+    auto p = ref_as<Process>(c.arg(0), ObjType::Process, s);
+    if (!p) return s;
+    return st::NOT_SUPPORTED;
 }
 
 NTSYS(NtAlertResumeThread) { return sys_NtResumeThread(c); }

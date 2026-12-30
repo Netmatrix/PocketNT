@@ -146,14 +146,14 @@ into the process of an x64 program. System DLLs run in their x64 view, whose cod
   it would translate code beside data anew each time it runs;
 - x64 programs may read and write at any address in an order that ARM64 only guarantees at aligned ones: such an access
   faults, and the kernel does it;
-- the drivers for graphics and sound are also built for x64 (`pntd3d64.dll`, `pntaudio64.dll`), and so is `pntsxs64.dll`.
+- the drivers for graphics and sound are also built for x64 (`pntd3d64.dll`, `pntaudio64.dll`), and so are `pntsxs64.dll` and `pntui64.dll`.
 
 **32-bit programs.** They run with Microsoft's `wow64.dll`, `wow64win.dll` and `xtajit.dll`, over the 32-bit DLLs in `SysWOW64`. A process
 has both: the 32-bit side below 4 GB, the 64-bit one above, but for `xtajit.dll` at the end of the 4 GB.
 `wow64.dll` turns most system calls into those of 64 bits; what it passes on as it is, the
 kernel reads and writes in the 32-bit layout (`g_wow`): the parameters of window messages and hooks, requests to devices
 such as sockets, attributes and headers of messages between ports. The drivers for graphics and sound are also built
-for x86 (`pntd3d32.dll`, `pntaudio32.dll`), as is `pntsxs32.dll`.
+for x86 (`pntd3d32.dll`, `pntaudio32.dll`), as are `pntsxs32.dll` and `pntui32.dll`.
 
 **Job objects.** Processes can be put into jobs, with their limits and notifications. The limit on the
 number of processes and ending with the job are enforced; memory and time limits are only kept (`nt/job.cpp`).
@@ -224,6 +224,10 @@ GDI. It lives in `kernel/src/win32k`.
 - **Text** (`font.cpp`). A TrueType reader (character maps, glyph outlines, metrics) and a
   scanline rasterizer that subsamples for smooth edges. Text falls back to Microsoft YaHei for
   characters the chosen font lacks.
+- **Game controllers** (`nt/pad.cpp`, `rawinput.cpp`). The app sends each state of one. For programs it is what an Xbox 360 controller
+  is on Windows, two devices: an XUSB interface, which `XInput1_4.dll` finds, opens and asks, and a HID device with a description that
+  `hid.dll` can read, for DirectInput and raw input. The configuration manager's requests, which SetupAPI makes too, know these devices
+  and no others; who registered for news of devices gets them through a WNF state.
 - **Input** (`input.cpp`). Pointer, key and character events come from the app, or as lines from
   `POCKETNT_INPUT`. `TranslateMessage` maps a US layout; text from the phone's keyboard
   arrives as characters. The host also tells the app where the pointer is and its shape; with the
@@ -302,6 +306,16 @@ for fences in shared memory, and use the GPU's addresses, which for WARP are tho
 (`dxgk_work.cpp`). The kernel keeps the order of submissions, waits and signals; WARP's threads draw.
 **Direct3D 9** is WARP's too, which has that driver interface itself.
 
+**OpenGL.** Windows' `opengl32.dll` draws 1.1 itself and loads a driver for the rest. Ours is `pntgl.dll` (`driver/glicd`), OpenGL 3.3
+with the old parts, for each of the three processors. It draws with Direct3D 11, on whatever adapter that has:
+
+- `glsl.cpp` translates a program's GLSL to HLSL, for all of its stages at once, and Windows' `d3dcompiler_47.dll` compiles that.
+  What depends on the state while drawing, such as the size of points or the kind of the bound textures, makes variants of a shader.
+- `draw.cpp` makes Direct3D's state objects and input layouts out of OpenGL's state, and buffers that Direct3D can take as they are used.
+  Lines that are wide, points, and quads become triangles, by a geometry shader or by other indices.
+- `old.cpp` has `glBegin`, the matrices, display lists, light and fog, as a shader that is made for the state.
+- OpenGL counts rows from below. Everything is drawn upside down into textures, and turned on the way to the window.
+
 The GPU adapter is there when `pntgpu` is next to the kernel and `pntd3d.dll` in System32;
 otherwise programs get WARP. The app first runs `pntgpu --probe`, which opens the driver, looks for what
 is needed and draws a picture into shared memory. If that fails, crashes or hangs, it starts Windows with
@@ -314,13 +328,19 @@ GPUs differ, and `pntgpu` makes up for it (`server.cpp`):
   `/dev/dma_heap` or the older `/dev/ion`, and Vulkan imports it (Mali). Each is tried by writing on one side and reading on the other.
 - **Vulkan 1.1** (`g_old`): render passes and framebuffers stand in for dynamic rendering, and all state is part of the pipelines.
 - **What is missing** is done otherwise: buffers and images of zeros for null descriptors, copies for instance steps, two
-  passes for blending with two sources, 32 bits of depth for 24, and block formats are unpacked on upload.
+  passes for blending with two sources, 32 bits of depth for 24, block formats are unpacked on upload, and pixel shaders leave out
+  what is beyond a clip distance.
 
 **Presenting.** There is no DWM. A frame is copied into the window's surface, for both the blt
 and the flip model. Trees of DirectComposition visuals are drawn by the process that made them
 into an overlay of its window (`dcomp.cpp`). This happens on a thread of its own, so that a present does not wait for it, and
   only what has changed goes to the screen. A visual can also belong to another process than the
 window, as in Chromium, whose GPU process draws for the browser's windows.
+
+`Windows.UI.Composition`, with which Office draws its pages, makes the same visuals and more: brushes with colours and pictures,
+clips, and expressions that move one thing by another. What a program scrolls is an `InteractionTracker`, and the window manager
+tells it where that is. `pntui.dll` (`driver/ui`) does so instead: programs get it for this one class, and it passes all else on to Windows' own.
+Shadows, effects and animations by key frames are not drawn.
 
 Known limits:
 
@@ -337,7 +357,7 @@ Known limits:
 as `lib/arm64-v8a/libpocketnt.so`, since an app may only execute files from its native
 library directory; `libpntgpu.so` next to it is `pntgpu`. The app imports a root into its
 private files, or makes one on the phone (below). `libpntsound.so` is `pntsound`. The APK also carries
-`pntshell.exe`, `pntd3d.dll`, `pntaudio.dll` and `pntsxs.dll` and replaces those in the root when they differ.
+`pntshell.exe`, `pntd3d.dll`, `pntaudio.dll`, `pntsxs.dll` and `pntui.dll` and replaces those in the root when they differ.
 
 `Session` starts the kernel (`--session`) and lives as long as the app, kept alive by a foreground service.
 `MainActivity` shows the desktop, `ProgramActivity` one program's window. Each connects to the host's socket on its

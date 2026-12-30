@@ -27,6 +27,7 @@ takes the version it knows. Nothing installed this way updates itself: install i
 | [VLC](https://www.videolan.org/) | 3.0.24 | the ARM64 7z, with 7-Zip. The installer is an x86 program |
 | [Visual Studio Code](https://code.visualstudio.com/) | 1.151.1 | the ARM64 installer or zip. Its terminal, Git and an extension were tried |
 | [Visual Studio 2026](https://visualstudio.microsoft.com/) Community | 18.13 | its installer, from 0.2.10 on, with *Desktop development with C++*, which takes about 11 GB. A new MFC program was built and started without debugging (Ctrl+F5). **The debugger does not work yet**, and we did not sign in |
+| [Microsoft 365 Apps for enterprise](https://learn.microsoft.com/en-us/microsoft-365-apps/deploy/about-microsoft-365-apps) | 16.0.20729 | Word, Excel and PowerPoint open documents, **to look at them only**; see [below](#microsoft-office) |
 | [Discord](https://discord.com/) | 1.0.67 | the ARM64 installer, from 0.2.10 on. We did not sign in, so voice and video are **not tried** |
 | [Zed](https://zed.dev/) | 1.33.0 | the ARM64 installer. It draws with the GPU |
 | [Anki](https://apps.ankiweb.net/) | 26.11 | the ARM64 MSI |
@@ -42,6 +43,10 @@ takes the version it knows. Nothing installed this way updates itself: install i
 | [gVim](https://www.vim.org/) | 9.2.1584 | the ARM64 zip. It asks at the first start whether to register itself |
 | [mpv](https://mpv.io/) | 0.42.0 | the ARM64 build |
 | [OpenTTD](https://www.openttd.org/) | 16.0 | the ARM64 zip |
+| [SuperTuxKart](https://supertuxkart.net/) | 1.5 | the ARM64 zip, from 0.3.0 on. Races were driven, at more than 100 pictures a second in a window |
+| [Luanti](https://www.luanti.org/) | 5.18.1 | the zip, from 0.3.0 on |
+| [Teeworlds](https://www.teeworlds.com/) | 0.7.5 | the zip, from 0.3.0 on |
+| [mGBA](https://mgba.io/) | 0.11.0 | the 64-bit archive, from 0.3.0 on. Tried with a small program of our own, not with a game |
 | [DOSBox-X](https://dosbox-x.com/) | 2026.12.01 | the ARM64 zip. It asks for a folder first |
 | [Godot](https://godotengine.org/) | 4.8 | the ARM64 zip. Its project manager was tried |
 | [Zen](https://zen-browser.app/) | 1.28b | the ARM64 installer, as for Firefox: see [below](#installers) |
@@ -49,6 +54,45 @@ takes the version it knows. Nothing installed this way updates itself: install i
 | [Google Chrome](https://www.google.com/chrome/) | the newest | *Get programs* in the menu, with one tap, or Chrome's own installer |
 | [Helium](https://helium.computer/) | 0.23.4.1 | the ARM64 installer. Before 0.2.5, with *Take out the program*; see [below](#installers) |
 | [Microsoft Edge](https://www.microsoft.com/edge) | 158 | comes with Windows. Its own PDF viewer **stays empty**: use SumatraPDF |
+
+### Microsoft Office
+
+Windows' licence service does not run in PocketNT. So Office installs, but documents open only in Microsoft's
+[viewer mode](https://learn.microsoft.com/en-us/microsoft-365-apps/licensing-activation/overview-viewer-mode), to read and print. Only
+Microsoft 365 Apps for enterprise has that mode, not Office Home, Family or 2024; the file below installs it. It needs about 10 GB of free space.
+
+1. Get Microsoft's [Office Deployment Tool](https://www.microsoft.com/en-us/download/details.aspx?id=49117) and unpack it into a folder, such as `C:\Office`.
+2. Save this there as `office.xml`:
+
+   ```xml
+   <Configuration>
+     <Add OfficeClientEdition="64" Channel="Current">
+       <Product ID="O365ProPlusRetail">
+         <Language ID="en-us" />
+         <ExcludeApp ID="Access" />
+         <ExcludeApp ID="Groove" />
+         <ExcludeApp ID="Lync" />
+         <ExcludeApp ID="OneDrive" />
+         <ExcludeApp ID="OneNote" />
+         <ExcludeApp ID="Outlook" />
+         <ExcludeApp ID="OutlookForWindows" />
+         <ExcludeApp ID="Publisher" />
+         <ExcludeApp ID="Teams" />
+       </Product>
+     </Add>
+   </Configuration>
+   ```
+
+3. In the Command Prompt, `cd C:\Office` and `setup.exe /configure office.xml`. Leave PocketNT on the screen: Android cuts the network of an app that is not.
+   After some 20 minutes it says that something went wrong, **error 30015-11**. That is the licence; the programs are there all the same. Close it.
+4. Allow the viewer mode. Both lines are needed: without them, Word closes with an error.
+
+   ```bat
+   reg add HKLM\SOFTWARE\Microsoft\Office\ClickToRun\Configuration /v SharedComputerLicensing /t REG_SZ /d 1 /f
+   reg add HKLM\SOFTWARE\Policies\Microsoft\Office\16.0\Common\Licensing /v ViewerMode /t REG_DWORD /d 1 /f
+   ```
+
+Who has an account leaves out the second line. Word then asks to sign in; what comes after that is **not tried**.
 
 ## For the console
 
@@ -131,7 +175,7 @@ We have not tried these ourselves: people who use PocketNT told us of them, on G
 
 | Program | For | What was reported |
 | --- | --- | --- |
-| [PPSSPP](https://www.ppsspp.org/) | ARM64 | plays with Direct3D 11 at several times the speed of the console, on an Adreno 610 ([#91](https://github.com/everettjf/PocketNT/issues/91)). Vulkan and OpenGL **do not work** |
+| [PPSSPP](https://www.ppsspp.org/) | ARM64 | plays with Direct3D 11 at several times the speed of the console, on an Adreno 610 ([#91](https://github.com/everettjf/PocketNT/issues/91)). Vulkan **does not work**; OpenGL was not tried again since 0.3.0 |
 | [CPU-Z](https://www.cpuid.com/softwares/cpu-z.html) | ARM64 | opens and runs its benchmark, **but opens slowly** ([#49](https://github.com/everettjf/PocketNT/issues/49)) |
 | [Telegram Desktop](https://desktop.telegram.org/) | ARM64, x64, x86 | installs and starts, up to the login, by the author of the fix ([#306](https://github.com/everettjf/PocketNT/pull/306)) |
 | [AB Download Manager](https://abdownloadmanager.com/) | not said | downloads files |
@@ -175,7 +219,7 @@ these libraries has it in `C:\Windows\System32`.
 | Program | Why |
 | --- | --- |
 | [Smooth](https://github.com/fursonek/smooth) 0.6.0 | starts, but draws wrongly: it is made with parts of Windows.UI.Composition that come [later](roadmap.md) |
-| Games and emulators that need OpenGL 3 or later, such as mGBA and Teeworlds | Windows itself brings OpenGL 1.1, the rest comes with a GPU's Windows driver |
+| Programs that need OpenGL 4 | PocketNT has OpenGL up to 3.3 |
 | [PuwBar](https://github.com/erikpuw/puwbar) 1.0.35 | installs, but has nothing to change: it works inside Windows' own taskbar, and PocketNT has [one of its own](use.md#start-and-the-taskbar) |
 | Settings, the Store and other packaged apps | need Windows' package platform and XAML, which come [later](roadmap.md#later) |
 | Remote Desktop Connection | it asks for the password in a window made with XAML |

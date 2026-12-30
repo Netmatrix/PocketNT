@@ -160,6 +160,12 @@ u32 integrity(const Token& t) {
     constexpr u32 lower[] = {0, 0x2000, 0x1000, 0};
     return t.trust ? lower[t.trust] : t.account == Account::User ? 0x3000 : 0x4000;
 }
+// What a program sees as the groups: the level of trust is the last of them.
+std::vector<Group> shown_groups(const Token& t) {
+    auto all = groups_of(t);
+    all.push_back({16, 1, {integrity(t)}, 0x60});  // SE_GROUP_INTEGRITY | SE_GROUP_INTEGRITY_ENABLED
+    return all;
+}
 
 std::shared_ptr<Token> make_token(u64 state) {
     auto t = std::make_shared<Token>();
@@ -311,7 +317,7 @@ NTSYS(NtQueryInformationToken) {
             std::memcpy(gp<void>(buf + hdr), sid, n);
             return st::SUCCESS;
         }
-        case 2: return groups(groups_of(*t));
+        case 2: return groups(shown_groups(*t));  // TokenGroups
         case 28: {  // TokenLogonSid
             for (auto& g : groups_of(*t))
                 if ((g.attributes & 0xC0000000) == 0xC0000000) return groups({g});
@@ -353,20 +359,21 @@ NTSYS(NtQueryInformationToken) {
             std::memset(gp<void>(buf), 0, 0x38);
             *gp<u64>(buf) = t->id;
             // If the user could not be logged on, lsass knows of no session of theirs: for it and the other
-            // services the user's credentials are then those of the system's session.
-            static const bool service = fcntl(win32k::kLivenessFd, F_GETFD) < 0;
-            *gp<u64>(buf + 8) = service && !t->logon && t->account == Account::User && !logons().user ? 0x3E7 : logon_id(*t);
+            // services the user's credentials are then those of the system's session. The loader of the visual style needs
+            // that session's always: with the user's it gives up, and Task Manager doesn't start without the style.
+            static const bool service = fcntl(win32k::kLivenessFd, F_GETFD) < 0, loader = win32k::theme_loader();
+            *gp<u64>(buf + 8) = service && !t->logon && t->account == Account::User && (loader || !logons().user) ? 0x3E7 : logon_id(*t);
             *gp<u64>(buf + 0x10) = 0x7FFFFFFFFFFFFFFFull;  // ExpirationTime
             *gp<u32>(buf + 0x18) = t->impersonation ? 2 : 1;
             *gp<u32>(buf + 0x1C) = t->impersonation ? t->level : 0;
-            *gp<u32>(buf + 0x28) = static_cast<u32>(groups_of(*t).size());
+            *gp<u32>(buf + 0x28) = static_cast<u32>(shown_groups(*t).size());
             *gp<u32>(buf + 0x2C) = static_cast<u32>(std::popcount(held(*t)));
             *gp<u64>(buf + 0x30) = t->id;  // ModifiedId
             return st::SUCCESS;
         }
         case 12: return put32(t->session);  // TokenSessionId
         case 13: {  // TokenGroupsAndPrivileges
-            auto g = groups_of(*t);
+            auto g = shown_groups(*t);
             u32 n = static_cast<u32>(g.size()), privileges = static_cast<u32>(std::popcount(held(*t))), sids = 16 * n;
             for (auto& x : g) sids += 8 + 4u * x.count;
             if (!need(0x38 + sids + 12 * privileges)) return st::BUFFER_TOO_SMALL;
@@ -438,9 +445,16 @@ u32 generic_rights(u32 m, const u32* gm) {
     return r;
 }
 
+static u32 rights_given(u32 mask, const u32* gm) { return mask & 0x02000000 /*MAXIMUM_ALLOWED*/ ? gm[3] : generic_rights(mask, gm); }
+
 u32 file_rights(u32 mask) {
     static constexpr u32 kFile[] = {0x120089, 0x120116, 0x1200A0, 0x1F01FF};
-    return mask & 0x02000000 /*MAXIMUM_ALLOWED*/ ? kFile[3] : generic_rights(mask, kFile);
+    return rights_given(mask, kFile);
+}
+
+u32 key_rights(u32 mask) {
+    static constexpr u32 kKey[] = {0x20019, 0x20006, 0x20019, 0xF003F};
+    return rights_given(mask, kKey) | (mask & 0x300);  // KEY_WOW64_64KEY, KEY_WOW64_32KEY
 }
 
 // ~0 is anything.
